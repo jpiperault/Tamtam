@@ -76,7 +76,7 @@ la présentation du projet et, si l'utilisateur laisse la case cochée, les imag
 Un seul conteneur suffit. ffmpeg et Chromium (moteur de rendu seul) sont dans l'image, qui passe d'environ 340 Mo à
 1,3 Go : le premier déploiement est plus long. Aucune nouvelle variable d'environnement.
 
-1. Dans Hangar, passer **RAM max** à `2048` (minimum `1536`), **avant ou en même temps** que la version `1.11.0`, puis déployer.
+1. Dans Hangar, passer **RAM max** à `2048` (minimum `1536`), **avant ou en même temps** que la version `1.11.1`, puis déployer.
    Vérifier d'abord que le serveur a environ 1,5 Go de mémoire libre en plus (1 Go pour `1536`).
 2. Avec moins de 1 500 Mo, Tamtam marche normalement, mais « Créer une vidéo » explique qu'il faut plus de RAM.
 
@@ -105,7 +105,7 @@ libre, car de vraies images peuvent peser plus. Les vidéos finies vont dans
 git tag v1.0.1 && git push --tags
 ```
 
-L'Action GitHub « Image Docker » lance les tests sur PostgreSQL, construit l'image `linux/amd64` et publie
+L'Action GitHub « Image Docker » construit l'image `linux/amd64`, y lance les tests avec PostgreSQL, puis publie
 `ghcr.io/jpiperault/tamtam:1.0.1`. Ensuite, dans Hangar : bloc **Version**, saisir `1.0.1`, **Déployer**.
 
 Les migrations de base s'appliquent seules au démarrage (ajouts uniquement).

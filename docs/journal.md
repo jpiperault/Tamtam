@@ -1,5 +1,11 @@
 # Journal
 
+## 1.11.1 — 29 novembre 2026
+
+- Première version publiée avec les vidéos promo : l'image 1.11.0 n'a pas été construite, car Playwright 1.60 ne
+  prend pas en charge Ubuntu 26.04, le système des machines GitHub. Les tests tournent maintenant dans l'image Docker
+  avant sa publication. L'application est identique, sauf son numéro de version.
+
 ## 1.11.0 — 29 novembre 2026
 
 - **Vidéos promo** (« Créer une vidéo » dans Médias) : à partir de captures et de vidéos, Claude écrit 3 scénarios
