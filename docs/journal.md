@@ -1,5 +1,26 @@
 # Journal
 
+## 1.12.0 — 29 novembre 2026
+
+- **Un post par langue** : « Nouveau post » a un onglet par langue. Chaque langue a son texte, ses comptes, son heure,
+  ses médias et ses statistiques. Les versions sont liées et enregistrées ensemble (toutes ou aucune).
+- **Langues par projet** (Projets → Langues) et « + Ajouter une langue » pour un seul post.
+- **Traduction plus complète** : texte commun, textes adaptés à chaque réseau et titre YouTube. Une traduction
+  est signalée « à revoir » si l'original change, sans être remplacée. « Rédiger avec Claude » écrit dans la langue
+  de l'onglet.
+- **Heures décalées** (2 h, 4 h… après l'original, réglable), récapitulatif, et alerte si deux langues partent presque
+  en même temps sur un même compte.
+- Publications et Calendrier indiquent la langue. Les onglets précisent le compte quand il y en a deux du même réseau.
+- Technique : migration 0014 (`posts.language`, `group_id`, `source_hash`, `projects.languages`) et
+  `POST /post-groups`. Chaque version reste un post normal : `PUT /posts/{id}`, utilisé par l'appli Android, garde la
+  langue et le groupe et ne touche pas aux autres versions. Les posts existants ne changent pas.
+
+Vérifié : tests d'API (publication par langue sur le même compte, tout ou rien, traduction à revoir, modification
+comme le fait l'appli Android, validation à deux, créneaux, faux Claude) et parcours dans le navigateur en mode
+simulation, sur ordinateur et à la taille d'un mobile. **Pas encore vérifié** : traduction par le vrai Claude,
+publication sur de vrais réseaux, réglages TikTok et YouTube en plusieurs langues dans le navigateur, vraie appli
+Android.
+
 ## 1.11.2 — 29 novembre 2026
 
 - Correction : un média utilisé par un post **à valider**, **en échec** ou **partiellement publié** pouvait être

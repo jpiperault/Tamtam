@@ -293,12 +293,15 @@ def parse(text: str, platforms: list[str]) -> tuple[str, dict[str, str], str]:
 
 
 async def draft(api_key: str, model: str, project: dict, instructions: str, current_text: str, tone: str,
-                platforms: list[str], has_link: bool, media_kinds: list[str], media: list[dict] | None = None) -> Draft:
+                platforms: list[str], has_link: bool, media_kinds: list[str], media: list[dict] | None = None,
+                language: str = "") -> Draft:
     platforms = [p for p in PLATFORMS if p in platforms]
     if not platforms:
         raise AIError("choisissez au moins un compte avant de demander à Claude")
     blocks, issues = await asyncio.to_thread(media_content, media or [])
     text = build_user_content(project, instructions, current_text, tone, platforms, has_link, media_kinds)
+    if language:
+        text += f" Langue du post : {LANGUAGES[language]}, même si la consigne est dans une autre langue."
     content = [*blocks, {"type": "text", "text": text}] if blocks else text
     base = dict(
         max_tokens=16000,
@@ -576,12 +579,34 @@ def translate_schema(keys: list[str]) -> dict:
                  "note": {"type": "string"}})
 
 
+TITLE_MAX = 100      # titre YouTube
+
+
+def item_platforms(i: dict) -> list[str]:
+    """Réseaux qui utiliseront le texte : un seul pour un texte adapté, plusieurs (ou aucun) pour le texte commun."""
+    return i.get("platforms") or ([i["platform"]] if i.get("platform") else [])
+
+
+def item_limit(i: dict, has_link: bool) -> int:
+    if i.get("kind") == "title":
+        return TITLE_MAX
+    return min([RULES[p]["text"] - (X_URL_LENGTH + 1 if has_link and p == "x" else 0) for p in item_platforms(i)],
+               default=10000)
+
+
+def item_too_long(i: dict, text: str, has_link: bool) -> bool:
+    if i.get("kind") == "title":
+        return len(text) > TITLE_MAX
+    return any(too_long(p, text, has_link) for p in item_platforms(i))
+
+
 async def translate(api_key: str, model: str, project: dict, items: list[dict], has_link: bool) -> Draft:
     """items : [{key, platform, language, text}]. Renvoie un Draft dont versions = {key: traduction}."""
     keys = [i["key"] for i in items]
-    data = [{"cle": i["key"], "reseau": LABELS.get(i["platform"], i["platform"]),
-             "langue": LANGUAGES[i["language"]], "longueur_max": RULES[i["platform"]]["text"]
-             - (X_URL_LENGTH + 1 if has_link and i["platform"] == "x" else 0), "texte": i["text"]} for i in items]
+    data = [{"cle": i["key"], "reseau": ", ".join(LABELS.get(p, p) for p in item_platforms(i)) or "tous",
+             **({"type": "titre de la vidéo, sur une seule ligne"} if i.get("kind") == "title" else {}),
+             "langue": LANGUAGES[i["language"]], "longueur_max": item_limit(i, has_link), "texte": i["text"]}
+            for i in items]
     text = ("<projet>" + json.dumps({"nom": project.get("name", "")}, ensure_ascii=False) + "</projet>\n\n"
             "<a_traduire>\n" + json.dumps(data, ensure_ascii=False, indent=1) + "\n</a_traduire>\n\n"
             "Traduis chaque élément et renvoie le JSON demandé (key = cle).")

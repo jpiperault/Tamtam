@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { parseHash, useApp } from "../App.jsx";
 import { fmtDateTime } from "../rules.js";
+import { langName } from "../versions.js";
 import { Chip, Icon, Loading, NETWORKS, Net, POST_STATUS, Seg, TARGET_STATUS, useLoad, useRun } from "../ui.jsx";
 
 const FILTERS = [
@@ -22,6 +23,7 @@ export function PostRow({ post, onChange }) {
   const reject = async () => { if (await run(() => api.post(`/posts/${post.id}/reject`, { note: rejecting }), "Post refusé : il redevient un brouillon")) { setRejecting(null); onChange(); } };
   const [tone, label] = POST_STATUS[post.status] || ["neutral", post.status];
   const editable = post.status === "draft" || post.status === "scheduled" || post.status === "review";
+  const others = (post.versions || []).filter((v) => v.id !== post.id);
   const retry = async () => {
     if (await run(() => api.post(`/posts/${post.id}/retry`), "Nouvel essai lancé")) onChange();
   };
@@ -32,7 +34,7 @@ export function PostRow({ post, onChange }) {
     <div className="post-row">
       <div className="post-when">
         {post.status === "draft" && !post.scheduled_at ? "Brouillon" : fmtDateTime(post.scheduled_at)}
-        <div style={{ marginTop: 6 }}><Chip tone={tone}>{label}</Chip></div>
+        <div className="row" style={{ marginTop: 6, gap: 6 }}><Chip tone={tone}>{label}</Chip>{post.language && <Chip tone="info">{langName(post.language)}</Chip>}</div>
       </div>
       <div className="stack" style={{ gap: 8, minWidth: 0 }}>
         <div className="row" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}>
@@ -56,6 +58,8 @@ export function PostRow({ post, onChange }) {
           })}
           {post.targets.length === 0 && <span className="small muted">Aucun compte choisi</span>}
         </div>
+        {others.length > 0 && <div className="small muted">Autres langues : {others.map((v) => `${langName(v.language)} (${(POST_STATUS[v.status]?.[1] || v.status).toLowerCase()})`).join(", ")}</div>}
+        {editable && post.translation_stale && <div className="notice warn small"><Icon name="alert" size={16} />Traduction à revoir : l'original a changé depuis.</div>}
         {post.status === "review" && <div className="small muted">Proposé par {post.author || "un membre"}, en attente de validation par un administrateur.</div>}
         {post.status === "draft" && post.auto_note && <div className="notice info small"><Icon name="sparkle" size={16} />{post.auto_note}</div>}
         {post.status === "draft" && post.review_note && <div className="notice warn small"><Icon name="alert" size={16} />Refusé : {post.review_note}</div>}
@@ -80,7 +84,7 @@ export function PostRow({ post, onChange }) {
         <a className="btn small" href={`#/nouveau?copy=${post.id}`} title="Créer un nouveau post à partir de celui-ci"><Icon name="copy" size={14} />Dupliquer</a>
         {confirm ? (
           <>
-            <button type="button" className="btn small danger" onClick={del}>Confirmer</button>
+            <button type="button" className="btn small danger" onClick={del}>{others.length ? `Supprimer ${langName(post.language)} seulement` : "Confirmer"}</button>
             <button type="button" className="btn small" onClick={() => setConfirm(false)}>Annuler</button>
           </>
         ) : (

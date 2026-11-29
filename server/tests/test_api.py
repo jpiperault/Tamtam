@@ -1528,3 +1528,179 @@ def test_visuals_api(client, project):
     other = ok(client.post("/api/v1/projects", json={"name": "Projet visuel"}), 201)
     assert client.post(f"/api/v1/projects/{other['id']}/visuals", json=body).status_code == 422   # capture d'un autre projet
     assert client.post(f"/api/v1/projects/{pid}/visuals", json={**body, "format": "cinema"}).status_code == 422
+
+
+# --- 1.12 : un post par langue
+
+def _version(project, accounts, lang, body, names=("facebook",), **kw):
+    return {"project_id": project["id"], "language": lang, "body": body, "mode": "draft",
+            "account_ids": [accounts[n]["id"] for n in names], **kw}
+
+
+def _save_group(client, project, versions, group_id=None, remove=(), code=200):
+    r = client.post("/api/v1/post-groups", json={"project_id": project["id"], "group_id": group_id,
+                                                 "versions": versions, "remove": list(remove)})
+    assert r.status_code == code, r.text
+    return r.json()
+
+
+def _get(client, post_id):
+    return ok(client.get(f"/api/v1/posts/{post_id}"))
+
+
+def _count(client, project):
+    return len(ok(client.get(f"/api/v1/posts?project_id={project['id']}&limit=500")))
+
+
+def test_group_publish_per_language(client, project, accounts):
+    """Même compte, une publication par langue : textes, médias et heures séparés."""
+    from datetime import datetime, timedelta
+
+    fr_img, en_img = _image(client, project), _image(client, project)
+    g = _save_group(client, project, [
+        _version(project, accounts, "en", "Dark mode is here", media_ids=[en_img["id"]], mode="after", delay_hours=2),
+        _version(project, accounts, "fr", "Le mode sombre arrive", media_ids=[fr_img["id"]], mode="now", original=True)])
+    fr, en = g["posts"]                                   # l'original est enregistré en premier
+    assert (fr["language"], en["language"]) == ("fr", "en") and fr["group_id"] == en["group_id"] == g["group_id"]
+    assert fr["source_hash"] is None and not en["translation_stale"]
+    assert [(v["language"], v["original"]) for v in en["versions"]] == [("fr", True), ("en", False)]
+    gap = datetime.fromisoformat(en["scheduled_at"]) - datetime.fromisoformat(fr["scheduled_at"])
+    assert gap == timedelta(hours=2)
+    run_worker(client)
+    fr, en = _get(client, fr["id"]), _get(client, en["id"])
+    assert fr["status"] == "done" and en["status"] == "scheduled"
+    assert fr["media"][0]["id"] == fr_img["id"] and en["media"][0]["id"] == en_img["id"]
+    # l'original publié ne se modifie plus, mais on peut encore changer l'anglais et ajouter une langue
+    _save_group(client, project, [_version(project, accounts, "fr", "x", id=fr["id"], original=True)],
+                g["group_id"], code=409)
+    r = _save_group(client, project, [
+        _version(project, accounts, "en", "Dark mode!", id=en["id"], mode="now"),
+        _version(project, accounts, "es", "Modo oscuro", mode="after", delay_hours=3)], g["group_id"])
+    assert [p["language"] for p in r["posts"]] == ["en", "es"] and r["posts"][1]["status"] == "scheduled"
+    run_worker(client)
+    assert _get(client, en["id"])["status"] == "done" and _get(client, r["posts"][1]["id"])["status"] == "scheduled"
+    ok(client.delete(f"/api/v1/posts/{r['posts'][1]['id']}"))
+
+
+def test_group_all_or_nothing(client, project, accounts):
+    before = _count(client, project)
+    fr = _version(project, accounts, "fr", "Bonjour", mode="now", original=True)
+    r = _save_group(client, project, [fr, _version(project, accounts, "en", "a" * 300, ("x",), mode="now")], code=422)
+    assert r["detail"].startswith("Anglais : ")
+    assert _count(client, project) == before              # la version française n'a pas été créée
+    for bad in ([fr, {**fr, "original": False}],                                          # langue en double
+                [fr, _version(project, accounts, "en", "Hi", original=True)],             # deux originaux
+                [_version(project, accounts, "xx", "?")],
+                [fr, {**_version(project, accounts, "en", "Hi"), "project_id": 999999}],
+                [_version(project, accounts, "en", "Hi", mode="after", delay_hours=2)]):  # original inconnu
+        _save_group(client, project, bad, code=422)
+    _save_group(client, project, [], code=422)
+    _save_group(client, project, [fr], group_id=999999, code=404)
+    assert _count(client, project) == before
+
+
+def test_group_edit_stale_and_android(client, project, accounts):
+    names = ("facebook", "x")
+    key = str(accounts["x"]["id"])
+    g = _save_group(client, project, [_version(project, accounts, "fr", "Bonjour", names, original=True),
+                                      _version(project, accounts, "en", "Hello", names, overrides={key: "Hey"})])
+    fr, en = g["posts"]
+    gid = g["group_id"]
+    # l'appli Android modifie le français sans connaître les langues : rien n'est perdu, l'anglais est signalé
+    android = {"project_id": project["id"], "mode": "draft", "body": "Bonsoir",
+               "account_ids": [accounts[n]["id"] for n in names]}
+    p = ok(client.put(f"/api/v1/posts/{fr['id']}", json=android))
+    assert p["language"] == "fr" and p["group_id"] == gid and p["source_hash"] is None and len(p["versions"]) == 2
+    e = _get(client, en["id"])
+    assert e["body"] == "Hello" and e["translation_stale"]
+    assert [t["body_override"] for t in e["targets"] if t["platform"] == "x"] == ["Hey"]
+    # corriger l'anglais sans le déclarer à jour : toujours à revoir ; puis le déclarer à jour
+    ev = _version(project, accounts, "en", "Good evening", names, id=en["id"], overrides={key: "Hey"})
+    assert _save_group(client, project, [{**ev, "up_to_date": False}], gid)["posts"][0]["translation_stale"]
+    assert not _save_group(client, project, [ev], gid)["posts"][0]["translation_stale"]
+    # Android modifie l'anglais : la langue et le groupe restent, et elle n'est pas prise pour l'original
+    p = ok(client.put(f"/api/v1/posts/{en['id']}", json={**android, "body": "Evening"}))
+    assert p["language"] == "en" and p["group_id"] == gid and p["source_hash"]
+    # un texte adapté de l'original compte aussi dans « à revoir » ; l'enregistrer seul ne change pas l'anglais
+    _save_group(client, project, [_version(project, accounts, "fr", "Bonsoir", names, id=fr["id"], original=True,
+                                           overrides={key: "Salut"})], gid)
+    e = _get(client, en["id"])
+    assert e["translation_stale"] and e["body"] == "Evening"
+    # versions d'un autre post, en double ou supprimées
+    other = _save_group(client, project, [_version(project, accounts, "fr", "Autre", original=True)])
+    oid = other["posts"][0]["id"]
+    _save_group(client, project, [_version(project, accounts, "es", "x", id=oid)], gid, code=422)
+    _save_group(client, project, [], gid, remove=[oid], code=422)
+    _save_group(client, project, [_version(project, accounts, "en", "encore")], gid, code=422)
+    _save_group(client, project, [ev], gid, remove=[en["id"]], code=422)
+    # retirer une langue et en ajouter une autre ; un brouillon seul peut devenir l'original d'un groupe
+    r = _save_group(client, project, [_version(project, accounts, "de", "Guten Abend")], gid, remove=[en["id"]])
+    assert [v["language"] for v in r["posts"][0]["versions"]] == ["fr", "de"]
+    assert client.get(f"/api/v1/posts/{en['id']}").status_code == 404
+    _save_group(client, project, [ev], gid, code=404)
+    single = ok(client.post("/api/v1/posts", json=android), 201)
+    assert single["language"] == "" and single["versions"] == [] and not single["translation_stale"]
+    r = _save_group(client, project, [_version(project, accounts, "fr", "Seul", id=single["id"], original=True),
+                                      _version(project, accounts, "en", "Alone")])
+    assert r["posts"][0]["id"] == single["id"] and len(r["posts"][0]["versions"]) == 2
+
+
+def test_group_review_and_queue(client, project, accounts, monkeypatch):
+    from tamtam import notify
+
+    alerts = []
+    monkeypatch.setattr(notify, "fire", lambda app, kind, text: alerts.append(kind))
+    old = ok(client.get("/api/v1/projects"))
+    old = next(p for p in old if p["id"] == project["id"])["slots"]
+    ok(client.patch(f"/api/v1/projects/{project['id']}", json={"slots": [{"day": d, "time": "03:17"} for d in range(7)]}))
+    ok(client.put("/api/v1/admin/approval", json={"required": True}))
+    try:
+        login(client, *MEMBER)
+        g = _save_group(client, project, [_version(project, accounts, "fr", "Un", mode="queue", original=True),
+                                          _version(project, accounts, "en", "One", mode="queue")])
+        fr, en = g["posts"]
+        assert fr["status"] == en["status"] == "review" and alerts == ["approval"]       # une seule alerte
+        assert fr["scheduled_at"] != en["scheduled_at"]                                   # deux créneaux différents
+        # un brouillon reste un brouillon, même avec une heure calculée d'après l'original
+        d = _save_group(client, project, [_version(project, accounts, "es", "Uno", delay_hours=2)], g["group_id"])
+        assert d["posts"][0]["status"] == "draft" and d["posts"][0]["scheduled_at"] and alerts == ["approval"]
+        login(client, *ADMIN)
+        assert ok(client.post(f"/api/v1/posts/{en['id']}/approve"))["status"] == "scheduled"
+        assert _get(client, fr["id"])["status"] == "review"                               # chaque langue est validée à part
+        for p in (fr, en, d["posts"][0]):
+            ok(client.delete(f"/api/v1/posts/{p['id']}"))
+    finally:
+        login(client, *ADMIN)
+        ok(client.put("/api/v1/admin/approval", json={"required": False}))
+        ok(client.patch(f"/api/v1/projects/{project['id']}", json={"slots": old}))
+
+
+def test_project_languages_and_full_translation(client, project, monkeypatch):
+    from tamtam import ai
+
+    url = f"/api/v1/projects/{project['id']}"
+    assert ok(client.patch(url, json={"languages": ["fr", "en", "fr"]}))["languages"] == ["fr", "en"]
+    assert client.patch(url, json={"languages": ["xx"]}).status_code == 422
+    assert ok(client.patch(url, json={"name": project["name"]}))["languages"] == ["fr", "en"]
+    ok(client.patch(url, json={"languages": []}))
+    items = [{"key": "body", "platforms": ["facebook", "x"], "language": "en", "text": "Bonjour"},
+             {"key": "t:1", "platform": "youtube", "kind": "title", "language": "en", "text": "Titre"},
+             {"key": "libre", "language": "en", "text": "Sans compte"}]
+    ask = {"project_id": project["id"], "items": items, "has_link": True}
+    assert ok(client.post("/api/v1/ai/translate", json=ask))["texts"]["t:1"] == "[EN] Titre"
+    fake = _FakeClaude([_claude_message({"translations": [{"key": "body", "text": "a" * 270},
+                                                          {"key": "t:1", "text": "b" * 101},
+                                                          {"key": "libre", "text": "ok"}], "note": ""}),
+                        _claude_message({"common": "Hi", "versions": [], "note": ""})])
+    monkeypatch.setattr(ai, "get_client", lambda key: fake)
+    ok(client.put("/api/v1/admin/ai", json={"api_key": "sk-ant-test-123", "model": "claude-opus-5-5", "daily_limit": 100}))
+    try:
+        assert ok(client.post("/api/v1/ai/translate", json=ask))["too_long"] == ["body", "t:1"]
+        sent = fake.calls[0]["messages"][0]["content"]
+        assert '"longueur_max": 256' in sent and '"longueur_max": 100' in sent and "titre de la vidéo" in sent
+        draft = {"project_id": project["id"], "instructions": "Annonce", "platforms": ["x"], "language": "en"}
+        ok(client.post("/api/v1/ai/draft", json=draft))
+        assert "Langue du post : anglais" in fake.calls[1]["messages"][0]["content"]
+        assert client.post("/api/v1/ai/draft", json={**draft, "language": "xx"}).status_code == 422
+    finally:
+        ok(client.put("/api/v1/admin/ai", json={"api_key": "", "model": "claude-opus-5-5"}))

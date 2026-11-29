@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from psycopg.types.json import Jsonb
 
 from .. import media as media_mod, slots as slots_mod
+from ..ai import LANGUAGES
 from .common import current_user, fetchall, fetchone, get_conn, project_or_404, update_row
 
 router = APIRouter()
@@ -30,6 +31,7 @@ class ProjectPatch(BaseModel):
     color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
     archived: bool | None = None
     slots: list[dict] | None = Field(default=None, max_length=50)   # [{day: 0-6, time: "HH:MM"}]
+    languages: list[str] | None = Field(default=None, max_length=10)   # la première : langue d'écriture
 
 
 def _check_url(url: str | None) -> None:
@@ -70,7 +72,13 @@ async def patch_project(project_id: int, body: ProjectPatch, user=Depends(curren
             data["slots"] = Jsonb(slots_mod.clean(data["slots"] or []))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-    await update_row(conn, "projects", project_id, data, {"name", "url", "description", "color", "archived", "slots"})
+    if "languages" in data:
+        langs = list(dict.fromkeys(data["languages"] or []))
+        if any(code not in LANGUAGES for code in langs):
+            raise HTTPException(422, "langue non prise en charge")
+        data["languages"] = Jsonb(langs)
+    await update_row(conn, "projects", project_id, data,
+                     {"name", "url", "description", "color", "archived", "slots", "languages"})
     await conn.commit()
     return await project_or_404(conn, project_id)
 

@@ -77,7 +77,44 @@ Le bouton **Bibliothèque**, sous le texte, garde ce qui revient d'un post à l'
 **Insérer** ajoute l'élément à la fin du texte de l'onglet ouvert : le texte commun, ou le texte adapté d'un seul
 réseau. Les éléments se modifient ou se suppriment au même endroit.
 
+### Publier un post dans plusieurs langues
+
+Tamtam crée **un post par langue**. Chaque langue a son texte, ses comptes, son heure et ses statistiques. Les posts
+restent liés et se préparent ensemble dans « Nouveau post ».
+
+1. Dans **Projets → Langues**, choisissez la langue dans laquelle vous écrivez et celles dans lesquelles vous publiez
+   aussi. « Nouveau post » s'ouvrira avec un onglet par langue. Sans ce réglage, utilisez **+ Ajouter une langue**
+   pour un seul post.
+2. Écrivez dans l'onglet **original**, puis cliquez sur **Traduire avec Claude**. Claude traduit le texte commun, les
+   textes adaptés à chaque réseau et le titre YouTube. Chaque langue traduite compte pour une rédaction.
+3. Relisez chaque langue. Vous pouvez tout corriger, ou écrire vous-même sans Claude.
+4. Vérifiez le **récapitulatif** (heure et comptes de chaque langue), puis enregistrez. Toutes les langues affichées
+   sont enregistrées ensemble : s'il y a une erreur dans l'une, rien n'est enregistré.
+
+**Bon à savoir**
+
+- **Comptes** : un compte réglé sur une langue (page Comptes) est choisi d'office pour cette langue et retiré de
+  l'original. S'il n'y en a pas pour un réseau, le compte de l'original est repris : il publiera donc un post par
+  langue. Vous pouvez changer ce choix dans chaque onglet.
+- **Heures** : les autres langues partent 2 h, 4 h… après l'original. Vous pouvez changer ce délai, choisir une date ou
+  prendre le prochain créneau. Une fois le post programmé, l'heure est fixe : si vous déplacez l'original, déplacez
+  aussi les autres langues. Tamtam prévient si deux langues partent presque en même temps sur un même compte.
+- **« À revoir »** : l'original a changé depuis la traduction. Votre traduction n'est pas remplacée. Corrigez-la puis
+  cliquez sur **C'est à jour**, ou retraduisez-la (Tamtam demande avant de remplacer vos textes). Ce signal
+  n'empêche pas la publication, y compris celle d'un post déjà programmé.
+- **Médias, lien, campagne et options** suivent l'original tant que vous ne les changez pas dans une autre langue.
+  Le texte déjà présent dans une image ou une vidéo n'est pas traduit. Les réglages TikTok sont à choisir pour
+  chaque langue, et ceux de YouTube reprennent la visibilité de l'original.
+- **Modifier** : une langue programmée et inchangée reste telle quelle. Une langue déjà publiée ne se modifie plus,
+  mais vous pouvez encore modifier les autres ou en ajouter. **Supprimer** un post dans Publications ne supprime que
+  cette langue. **Dupliquer** et **Recycler** partent seulement de la langue choisie.
+- **Validation à deux** : chaque langue est validée séparément.
+- L'appli Android n'affiche pas encore les langues. Le serveur garde les autres langues quand elle modifie un post.
+
 ### Traduire pour un compte dans une autre langue
+
+Pour un post **sans onglets de langue**, vous pouvez aussi traduire seulement le texte d'un compte.
+
 
 Dans **Comptes**, chaque compte a une **langue de publication**. Par défaut, c'est « Langue du post » : le compte
 publie le texte tel que vous l'écrivez. Choisissez par exemple « Anglais » pour un compte Instagram destiné à un public

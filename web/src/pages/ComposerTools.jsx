@@ -87,7 +87,7 @@ export function TranslateBar({ projectId, accounts, body, hasLink, languages, on
       <Icon name="chat" size={16} />
       <span className="grow">Publié dans une autre langue : {foreign.map((a) => <span key={a.id} className="row" style={{ display: "inline-flex", gap: 4, marginRight: 8 }}><Net platform={a.platform} size="s" />{NETWORKS[a.platform].label} ({label(a.language)})</span>)}
         {note && <><br />{note}</>}</span>
-      <button type="button" id="btn-translate" className="btn small" disabled={busy || !body.trim()} onClick={go}><Icon name="sparkle" size={14} />{busy ? "Traduction…" : "Traduire le texte commun avec Claude"}</button>
+      <button type="button" id="btn-translate" className="btn small" title="Remplace seulement le texte de ces comptes" disabled={busy || !body.trim()} onClick={go}><Icon name="sparkle" size={14} />{busy ? "Traduction…" : "Traduire le texte commun avec Claude"}</button>
     </div>
   );
 }

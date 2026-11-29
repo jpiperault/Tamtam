@@ -48,6 +48,7 @@ export default function Calendar() {
                       style={p.status === "draft" ? { borderStyle: "dashed" } : undefined}>
                       <div className="pfs">
                         {p.targets.map((t) => <Net key={t.id} platform={t.platform} size="s" />)}
+                        {p.language && <span className="small mono">{p.language.toUpperCase()}</span>}
                         <time style={{ marginLeft: "auto" }}>{new Date(p.scheduled_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</time>
                       </div>
                       <span className="t">{p.status === "draft" ? "Brouillon · " : p.status === "failed" ? "Échec · " : ""}{p.body || "(texte par réseau)"}</span>

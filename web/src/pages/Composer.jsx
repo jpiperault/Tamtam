@@ -5,6 +5,8 @@ import { cropRatio, fmtDateTime, problems, textLength, toLocalInput, warnings, w
 import { Chip, Dialog, Icon, Loading, NETWORKS, Net, ORDER, Seg, useRun, useToast } from "../ui.jsx";
 import { LibraryDialog, TranslateBar, VisualDialog, appendSnippet } from "./ComposerTools.jsx";
 import { VideoDialog } from "./VideoDialog.jsx";
+import { EDITABLE, FOLLOW, FOLLOW_LABELS, addLanguage, applyTranslation, groupPayload, isEmpty, isStale, langName, newVersion,
+  originOf, payload, sourceText, timeOf, toTranslate, tooClose, translationItems, value, ytFor } from "../versions.js";
 
 const byNet = (a, b) => ORDER.indexOf(a.platform) - ORDER.indexOf(b.platform);
 
@@ -177,7 +179,7 @@ const TONE_OPTIONS = [
   { value: "pro", label: "Pro" }, { value: "decontracte", label: "Décontracté" }, { value: "humour", label: "Humour" },
 ];
 
-function ClaudeDialog({ projectId, project, platforms, currentText, kinds, mediaIds, hasLink, status, isAdmin, onApply, onClose, preset = "" }) {
+function ClaudeDialog({ projectId, project, platforms, currentText, kinds, mediaIds, hasLink, status, isAdmin, onApply, onClose, preset = "", language = "" }) {
   const [instructions, setInstructions] = useState(preset);
   const [showMedia, setShowMedia] = useState(true);
   const [tone, setTone] = useState("");
@@ -188,7 +190,7 @@ function ClaudeDialog({ projectId, project, platforms, currentText, kinds, media
     setBusy(true); setError("");
     try {
       setResult(await api.post("/ai/draft", { project_id: projectId, instructions, current_text: currentText, tone,
-        platforms, media_kinds: kinds, has_link: hasLink, media_ids: showMedia ? mediaIds : [] }));
+        platforms, media_kinds: kinds, has_link: hasLink, media_ids: showMedia ? mediaIds : [], language }));
     } catch (e) {
       setError(e.message);
     }
@@ -221,7 +223,7 @@ function ClaudeDialog({ projectId, project, platforms, currentText, kinds, media
             </label>
           )}
           <div className="field"><span className="label">Ton</span><Seg label="Ton" value={tone} onChange={setTone} options={TONE_OPTIONS} /></div>
-          <p className="small muted" style={{ margin: 0 }}>Réseaux : {platforms.map((p) => NETWORKS[p].label).join(", ")}.
+          <p className="small muted" style={{ margin: 0 }}>{language && <>Texte rédigé en : {langName(language).toLowerCase()}. </>}Réseaux : {platforms.map((p) => NETWORKS[p].label).join(", ")}.
             {status.simulated ? " Mode simulation : texte factice, sans appel à Claude." : ` ${status.used_today}/${status.daily_limit} rédactions aujourd'hui.`}</p>
           {error && <div className="notice danger"><Icon name="alert" size={16} />{error}</div>}
           <div className="dialog-foot">
@@ -256,35 +258,64 @@ function ClaudeDialog({ projectId, project, platforms, currentText, kinds, media
 
 const RECYCLE_INSTRUCTIONS = "Ce post a déjà été publié et a bien marché. Propose une nouvelle version : même message et mêmes faits, mais une autre accroche, une autre formulation et un autre angle, pour qu'il ne paraisse pas répété.";
 
+// Version telle qu'enregistrée → version de l'écran de rédaction.
+function fromPost(p, { keepTikTok }) {
+  const ids = p.targets.map((t) => t.social_account_id).filter(Boolean);
+  const per = (test, get) => Object.fromEntries(p.targets.filter((t) => t.social_account_id && test(t)).map((t) => [t.social_account_id, get(t)]));
+  const original = p.source_hash == null;
+  return newVersion({
+    id: p.id, language: p.language || "", original, status: p.status, scheduledAt: p.scheduled_at,
+    locked: !EDITABLE.includes(p.status), selected: ids, body: p.body,
+    overrides: per((t) => t.body_override != null, (t) => t.body_override),
+    // Réglages TikTok repris seulement pour modifier le même post (TikTok interdit de les pré-remplir).
+    ttOpts: keepTikTok ? per((t) => t.platform === "tiktok", (t) => ({ ...TT_EMPTY, ...(t.options || {}) })) : {},
+    ytOpts: per((t) => t.platform === "youtube", (t) => ({ ...YT_EMPTY, ...(t.options || {}) })),
+    mode: p.status === "draft" && !p.scheduled_at ? (original ? "draft" : "after") : "at",
+    when: p.scheduled_at ? toLocalInput(new Date(p.scheduled_at)) : "",
+    media: p.media, link: p.link_url, campaign: p.campaign, fbShort: Boolean(p.facebook_short_link), autoCrop: Boolean(p.auto_crop),
+  });
+}
+
+const sameField = (name, a, b) => (name === "media" ? a.map((m) => m.id).join() === b.map((m) => m.id).join() : a === b);
+
+// Versions d'un même post. Un champ identique à celui de l'origine continue de le suivre.
+function fromGroup(posts, accounts, projectId) {
+  let list = posts.map((p) => fromPost(p, { keepTikTok: true }));
+  const src = originOf(list);
+  let delay = 0;
+  list = list.map((v) => {
+    if (v.key === src.key) return { ...v, original: true };
+    delay += 2;        // brouillons sans date : langues décalées de 2 h en 2 h
+    const stale = posts.find((p) => p.id === v.id).translation_stale;
+    const same = Object.keys(FOLLOW).filter((k) => !v.locked && sameField(k, v[k], src[k]));
+    return { ...v, original: false, delay, baseline: stale ? null : sourceText(src), ...Object.fromEntries(same.map((k) => [k, null])) };
+  });
+  const origin = originOf(list);
+  return list.map((v) => ({ ...v, saved: JSON.stringify(groupPayload(v, origin, accounts, projectId, false, TT_EMPTY)) }));
+}
+
 export default function Composer({ editId, copyId, recycleId, date }) {
   const { project, projectId, rules, me } = useApp();
   const review = rules.approval_required && !me?.is_admin;
   const run = useRun();
   const toast = useToast();
   const [accounts, setAccounts] = useState(null);
-  const [selected, setSelected] = useState([]);
-  const [body, setBody] = useState("");
-  const [overrides, setOverrides] = useState({});
-  const [tab, setTab] = useState("all");
-  const [media, setMedia] = useState([]);
-  const [claude, setClaude] = useState(false);
-  const [ttOpts, setTtOpts] = useState({});
-  const [ttInfo, setTtInfo] = useState({});
-  const [ytOpts, setYtOpts] = useState({});
-  const [aiStatus, setAiStatus] = useState(null);
-  const [link, setLink] = useState("");
-  const [campaign, setCampaign] = useState("");
-  const [fbShort, setFbShort] = useState(false);
-  const [autoCrop, setAutoCrop] = useState(false);
-  const [nextSlot, setNextSlot] = useState(undefined);
-  const [presetAsk, setPresetAsk] = useState("");
-  const [mode, setMode] = useState(date ? "at" : "now");
-  const [when, setWhen] = useState(() => {
-    if (date) return `${date}T10:00`;
+  // Une version par langue (une seule, sans langue, pour un post simple). Les champs de l'écran sont ceux de `cur`.
+  const [versions, setVersions] = useState(() => {
     const d = new Date(Date.now() + 3600e3);
     d.setMinutes(0);
-    return toLocalInput(d);
+    return [newVersion({ original: true, mode: date ? "at" : "now", when: date ? `${date}T10:00` : toLocalInput(d) })];
   });
+  const [active, setActive] = useState(versions[0].key);
+  const [groupId, setGroupId] = useState(null);
+  const [removed, setRemoved] = useState([]);       // versions enregistrées à supprimer au prochain enregistrement
+  const [translating, setTranslating] = useState([]);
+  const [tab, setTab] = useState("all");
+  const [claude, setClaude] = useState(false);
+  const [ttInfo, setTtInfo] = useState({});
+  const [aiStatus, setAiStatus] = useState(null);
+  const [nextSlot, setNextSlot] = useState(undefined);
+  const [presetAsk, setPresetAsk] = useState("");
   const [picker, setPicker] = useState(false);
   const [library, setLibrary] = useState(false);
   const [visual, setVisual] = useState(false);
@@ -298,59 +329,83 @@ export default function Composer({ editId, copyId, recycleId, date }) {
   const [loadedProject, setLoadedProject] = useState(projectId);
   const fileRef = useRef();
 
+  const src = originOf(versions);
+  const cur = versions.find((v) => v.key === active) || src;
+  const { selected, body, overrides, ttOpts, ytOpts, mode, when } = cur;
+  const [media, link, campaign, fbShort, autoCrop] = ["media", "link", "campaign", "fbShort", "autoCrop"].map((k) => value(cur, src, k));
+  // Modifie toujours la version affichée au moment de l'action, même si on change d'onglet pendant un envoi.
+  const setter = (name) => (next) => setVersions((list) => {
+    const origin = originOf(list);
+    return list.map((v) => (v.key !== cur.key || v.locked ? v
+      : { ...v, [name]: typeof next === "function" ? next(value(v, origin, name)) : next }));
+  });
+  const [setSelected, setOverrides, setTtOpts, setYtOpts, setMode, setWhen, setDelay] = ["selected", "overrides", "ttOpts", "ytOpts", "mode", "when", "delay"].map(setter);
+  const [setMedia, setLink, setCampaign, setFbShort, setAutoCrop] = ["media", "link", "campaign", "fbShort", "autoCrop"].map(setter);
+  const multi = versions.length > 1;
+  const grouped = multi || Boolean(groupId) || Boolean(cur.language) || removed.length > 0;
+  const defaults = project?.languages || [];
+  const fallback = defaults[0] || "fr";
+
   useEffect(() => {
     let cancel = false;
+    const withDefaults = (first, accs) => {
+      if (defaults.length < 2) return [first];
+      const base = { ...first, language: first.language || fallback };
+      return defaults.filter((l) => l !== base.language).reduce((list, l) => addLanguage(list, l, accs, fallback), [base]);
+    };
     (async () => {
       const accs = await api.get(`/projects/${projectId}/accounts`).catch(() => []);
       if (cancel) return;
       accs.sort(byNet);
-      setAccounts(accs);
-      const src = editId || copyId || recycleId;
-      if (src) {
-        const p = await api.get(`/posts/${src}`).catch((e) => { toast(e.message, true); return null; });
+      const from = editId || copyId || recycleId;
+      if (from) {
+        const p = await api.get(`/posts/${from}`).catch((e) => { toast(e.message, true); return null; });
         if (!p || cancel) return;
-        setBody(p.body);
-        setLink(p.link_url);
-        setCampaign(p.campaign);
-        setFbShort(Boolean(p.facebook_short_link));
-        setAutoCrop(Boolean(p.auto_crop));
-        setMedia(p.media);
-        const ids = p.targets.map((t) => t.social_account_id).filter(Boolean);
-        setSelected(ids);
-        const ov = {};
-        p.targets.forEach((t) => { if (t.body_override != null && t.social_account_id) ov[t.social_account_id] = t.body_override; });
-        setOverrides(ov);
-        const tt = {};
-        p.targets.forEach((t) => { if (t.platform === "tiktok" && t.social_account_id) tt[t.social_account_id] = { ...TT_EMPTY, ...(t.options || {}) }; });
-        // Réglages TikTok repris seulement pour modifier le même post (TikTok interdit de les pré-remplir).
-        setTtOpts(editId ? tt : {});
-        const yo = {};
-        p.targets.forEach((t) => { if (t.platform === "youtube" && t.social_account_id) yo[t.social_account_id] = { ...YT_EMPTY, ...(t.options || {}) }; });
-        setYtOpts(yo);
         if (editId) {
-          if (p.status === "draft") setMode(p.scheduled_at ? "at" : "draft");
-          else setMode("at");
-          if (p.scheduled_at) setWhen(toLocalInput(new Date(p.scheduled_at)));
+          let posts = [p];
+          if (p.group_id) {
+            try {
+              posts = await Promise.all(p.versions.map((v) => (v.id === p.id ? p : api.get(`/posts/${v.id}`))));
+            } catch (e) { toast(e.message, true); return; }       // sans toutes les versions, rien n'est modifiable
+            if (cancel) return;
+          }
+          const list = fromGroup(posts, accs, p.project_id);
+          setVersions(list);
+          setActive(list.find((v) => v.id === p.id).key);
+          setGroupId(p.group_id || null);
+        } else {
+          // Copie ou recyclage : nouveau post à partir de cette langue seulement.
+          const v = fromPost(p, { keepTikTok: false });
+          const first = { ...v, id: null, original: true, status: "", locked: false, scheduledAt: null, mode: "now",
+            when: versions[0].when, overrides: recycleId ? {} : v.overrides };
+          const list = withDefaults(first, accs);
+          setVersions(list);
+          setActive(list[0].key);
         }
+        setAccounts(accs);
         setLoadedProject(p.project_id);
         if (recycleId) {
           // Recyclage : nouvelle version d'un post publié. Claude propose une autre formulation.
-          setOverrides({});
           setPresetAsk(RECYCLE_INSTRUCTIONS);
           setAiStatus(await api.get("/ai/status").catch(() => ({ enabled: false })));
           if (!cancel) setClaude(true);
         }
       } else {
-        setSelected(accs.filter((a) => a.status === "ok").map((a) => a.id));
+        setVersions((list) => {
+          const o = originOf(list);       // changement de projet : le texte écrit est gardé
+          const first = newVersion({ key: "main", original: true, body: o.body, link: o.link, campaign: o.campaign,
+            fbShort: o.fbShort, autoCrop: o.autoCrop, mode: o.mode, when: o.when,
+            selected: accs.filter((a) => a.status === "ok").map((a) => a.id) });
+          return withDefaults(first, accs);
+        });
+        setActive("main");
+        setAccounts(accs);
         setLoadedProject(projectId);
-        setMedia([]);
-        setOverrides({});
-        setTtOpts({});
-        setYtOpts({});
         setTab("all");
       }
     })();
     return () => { cancel = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, editId, copyId, recycleId, toast]);
   const slotCount = (project?.slots || []).length;
   useEffect(() => {
@@ -370,25 +425,38 @@ export default function Composer({ editId, copyId, recycleId, date }) {
     return shortLink;
   };
   const ttChosen = chosen.filter((a) => a.platform === "tiktok");
-  const ttKey = ttChosen.map((a) => a.id).join(",");
+  const ttAll = (accounts || []).filter((a) => a.platform === "tiktok" && versions.some((v) => !v.locked && v.selected.includes(a.id)));
+  const ttKey = ttAll.map((a) => a.id).join(",");
   useEffect(() => {
     // Infos du créateur TikTok lues à chaque ouverture de l'écran (exigence TikTok) : pseudo, visibilités permises…
-    ttChosen.forEach((a) => {
+    ttAll.forEach((a) => {
       api.get(`/accounts/${a.id}/tiktok-creator`).then((info) => setTtInfo((s) => ({ ...s, [a.id]: info })))
         .catch((e) => setTtInfo((s) => ({ ...s, [a.id]: { can_post: false, message: e.message } })));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ttKey]);
-  const issues = useMemo(() => {
+  // Versions à envoyer : pas celles déjà parties, ni celles déjà programmées et inchangées.
+  const toSend = !accounts ? [] : versions.filter((v) => !v.locked && (!grouped || !v.id || v.status === "draft"
+    || JSON.stringify(groupPayload(v, src, accounts, projectId, false, TT_EMPTY)) !== v.saved));
+  const issuesOf = (v) => {
     const out = [];
-    chosen.forEach((a) => out.push(...problems(rules, a.platform, textFor(a.id), kinds, hasLink)));
-    ttChosen.forEach((a) => out.push(...tiktokIssues(ttOpts[a.id] || TT_EMPTY, ttInfo[a.id], kinds, media)));
-    const long = media.find((m) => m.kind === "video" && m.duration_s > 180);
-    if (long) chosen.filter((a) => a.platform === "youtube" || a.platform === "bluesky").forEach((a) => out.push(`${NETWORKS[a.platform].label} : la vidéo dure ${Math.round(long.duration_s)} s, 3 minutes au plus.`));
-    return [...new Set(out)];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chosen, body, overrides, media, link, rules, ttOpts, ttInfo]);
-  const notes = useMemo(() => [...new Set(chosen.flatMap((a) => warnings(a.platform, kinds, a, hasLink)))], [chosen, media]); // eslint-disable-line
+    const list = accounts.filter((a) => v.selected.includes(a.id));
+    const files = value(v, src, "media");
+    const vKinds = files.map((m) => m.kind);
+    const vLink = Boolean(value(v, src, "link").trim());
+    list.forEach((a) => out.push(...problems(rules, a.platform, v.overrides[a.id] ?? v.body, vKinds, vLink)));
+    list.filter((a) => a.platform === "tiktok").forEach((a) => out.push(...tiktokIssues(v.ttOpts[a.id] || TT_EMPTY, ttInfo[a.id], vKinds, files)));
+    const long = files.find((m) => m.kind === "video" && m.duration_s > 180);
+    if (long) list.filter((a) => a.platform === "youtube" || a.platform === "bluesky").forEach((a) => out.push(`${NETWORKS[a.platform].label} : la vidéo dure ${Math.round(long.duration_s)} s, 3 minutes au plus.`));
+    if (multi) {
+      if (toTranslate(v, src)) out.push("le texte n'est pas encore traduit.");
+      if (!list.length) out.push("choisissez au moins un compte, ou retirez cette langue.");
+      if (v.mode === "draft") out.push("choisissez quand publier.");
+    }
+    return out.map((t) => (multi ? `${langName(v.language)} · ${t}` : t));
+  };
+  const issues = [...new Set(toSend.flatMap(issuesOf))];
+  const notes = useMemo(() => [...new Set(chosen.flatMap((a) => warnings(a.platform, kinds, a, hasLink)))], [chosen, media, link]); // eslint-disable-line
 
   if (!accounts) return <Loading />;
   if (loadedProject !== projectId) {
@@ -400,6 +468,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
     if (tab === a.id) setTab("all");
   };
   const upload = async (files) => {
+    if (cur.locked) return;
     for (const f of files) {
       setUploading((n) => n + 1);
       const m = await run(() => api.upload(`/projects/${projectId}/media`, f));
@@ -409,29 +478,86 @@ export default function Composer({ editId, copyId, recycleId, date }) {
   };
   const insertSnippet = (sn) => { editText(appendSnippet(tab === "all" ? body : textFor(tab), sn)); setLibrary(false); };
   const applyTranslations = (texts) => setOverrides((o) => ({ ...o, ...texts }));
-  const editText = (v) => {
-    if (tab === "all") setBody(v);
-    else setOverrides((o) => ({ ...o, [tab]: v }));
-  };
+  const editText = (text) => setVersions((list) => {
+    const origin = originOf(list);
+    return list.map((v) => {
+      if (v.key !== cur.key || v.locked) return v;
+      const next = tab === "all" ? { ...v, body: text } : { ...v, overrides: { ...v.overrides, [tab]: text } };
+      // Première saisie à la main dans une traduction : elle part des textes d'origine actuels.
+      return isEmpty(v) ? { ...next, baseline: sourceText(origin) } : next;
+    });
+  });
   const resetOverride = () => setOverrides((o) => {
     const n = { ...o };
     delete n[tab];
     return n;
   });
 
-  const save = async (asDraft) => {
-    const m = asDraft ? "draft" : mode;
-    const payload = {
-      project_id: projectId, body, account_ids: selected, media_ids: media.map((x) => x.id),
-      overrides: Object.fromEntries(Object.entries(overrides).filter(([k]) => selected.includes(Number(k))).map(([k, v]) => [String(k), v])),
-      link_url: link.trim(), campaign: campaign.trim(), facebook_short_link: fbShort, auto_crop: autoCrop, mode: m,
-      recycled_from: recycleId || null,
-      tiktok: Object.fromEntries(ttChosen.map((a) => [String(a.id), { ...TT_EMPTY, ...(ttOpts[a.id] || {}) }])),
-      youtube: Object.fromEntries(chosen.filter((a) => a.platform === "youtube").map((a) => [String(a.id), { ...YT_EMPTY, ...(ytOpts[a.id] || {}) }])),
-      scheduled_at: m === "at" || (m === "draft" && mode === "at") ? new Date(when).toISOString() : null,
-    };
+  // --- Langues
+  const openVersion = (v) => { setActive(v.key); setTab("all"); };
+  const free = languages.filter((l) => !versions.some((v) => v.language === l.code) && !(l.code === fallback && !src.language));
+  const addLang = (code) => {
+    const list = addLanguage(versions, code, accounts, fallback);
+    setVersions(list);
+    openVersion(list[list.length - 1]);
+  };
+  const removeLang = (v) => {
+    const extra = v.id ? " Elle sera supprimée de Tamtam à l'enregistrement." : "";
+    if ((v.id || !isEmpty(v)) && !window.confirm(`Retirer la version en ${langName(v.language).toLowerCase()} ?${extra}`)) return;
+    if (v.id) setRemoved((l) => [...l, v.id]);
+    setVersions((list) => list.filter((x) => x.key !== v.key));
+    openVersion(src);
+  };
+  const translate = async (targets) => {
+    const filled = targets.filter((v) => !isEmpty(v));
+    if (filled.length && !window.confirm(`Remplacer les textes déjà écrits en ${filled.map((v) => langName(v.language).toLowerCase()).join(", ")} ?`)) return;
+    const baseline = sourceText(src);
+    setTranslating(targets.map((v) => v.key));
+    for (const v of targets) {
+      const items = translationItems(v, src, accounts);
+      try {
+        if (!items.length) throw new Error("Écrivez d'abord le texte d'origine.");
+        // eslint-disable-next-line no-await-in-loop
+        const r = await api.post("/ai/translate", { project_id: projectId, has_link: Boolean(value(v, src, "link").trim()), items });
+        if (!applyTranslation(v, src, items, r.texts, baseline)) throw new Error("traduction incomplète, rien n'a été remplacé : relancez.");
+        setVersions((list) => list.map((x) => (x.key === v.key ? applyTranslation(x, src, items, r.texts, baseline) : x)));
+        toast([`${langName(v.language)} : traduction prête, relisez-la.`, r.note, r.too_long.length ? "Un texte est trop long : raccourcissez-le." : ""].filter(Boolean).join(" "));
+      } catch (e) { toast(`${langName(v.language)} : ${e.message}`, true); }
+      setTranslating((l) => l.filter((k) => k !== v.key));
+    }
+  };
+  const todo = versions.filter((v) => toTranslate(v, src) || isStale(v, src));
+  const own = Object.keys(FOLLOW).filter((k) => cur[k] !== null);
+  const isOrigin = cur.key === src.key;
+  const whenLabel = (v) => {
+    if (v.locked) return "déjà publiée ou en cours d'envoi";
+    if (v.mode === "now") return "maintenant";
+    if (v.mode === "queue") return "prochain créneau libre";
+    const t = timeOf(v, src);
+    if (t !== null) return fmtDateTime(new Date(t).toISOString());
+    return v.mode === "after" ? `${v.delay} h après l'original` : "à choisir";
+  };
+
+  const saveGroup = async (asDraft) => {
+    if (!toSend.length && !removed.length) { toast("Aucun changement à enregistrer"); return; }
+    const anyNow = !asDraft && toSend.some((v) => v.mode === "now");
+    const n = toSend.length;
     setBusy(true);
-    const r = await run(() => (editId ? api.put(`/posts/${editId}`, payload) : api.post("/posts", payload)),
+    const r = await run(() => api.post("/post-groups", { project_id: projectId, group_id: groupId, remove: removed,
+      versions: toSend.map((v) => ({ ...groupPayload(v, src, accounts, projectId, asDraft, TT_EMPTY), recycled_from: recycleId || null })) }),
+    !n ? "Version supprimée" : asDraft ? (n > 1 ? `Brouillons enregistrés dans ${n} langues` : "Brouillon enregistré")
+      : review ? "Envoyé pour validation : un administrateur doit accepter chaque langue avant qu'elle parte"
+        : anyNow ? "Envoi lancé : suivez chaque langue dans Publications" : n > 1 ? `Post programmé dans ${n} langues` : "Post programmé");
+    setBusy(false);
+    if (r) window.location.hash = !n ? "#/" : asDraft ? "#/?status=draft" : review ? "#/?status=review" : "#/";
+  };
+
+  const save = async (asDraft) => {
+    if (grouped) { await saveGroup(asDraft); return; }
+    const m = asDraft ? "draft" : mode;
+    const data = { ...payload(cur, src, accounts, projectId, asDraft, TT_EMPTY), recycled_from: recycleId || null };
+    setBusy(true);
+    const r = await run(() => (editId ? api.put(`/posts/${editId}`, data) : api.post("/posts", data)),
       m === "draft" ? "Brouillon enregistré" : review ? "Post envoyé pour validation : un administrateur doit l'accepter avant qu'il parte" : m === "queue" ? "Post ajouté à la file : il partira au prochain créneau libre" : m === "now" ? `Envoi lancé : suivez-le dans Publications${ttChosen.length ? ". TikTok peut mettre quelques minutes à traiter le post avant qu'il apparaisse sur votre profil" : ""}` : "Post programmé");
     setBusy(false);
     if (r) window.location.hash = m === "draft" ? "#/?status=draft" : review ? "#/?status=review" : "#/";
@@ -442,16 +568,21 @@ export default function Composer({ editId, copyId, recycleId, date }) {
     setClaude(true);
   };
   const applyClaude = (r, perNetwork) => {
-    setBody(r.common);
     const ov = {};
     if (perNetwork) chosen.forEach((a) => { const v = r.versions[a.platform]; if (v && v !== r.common) ov[a.id] = v; });
-    setOverrides(ov);
+    setVersions((list) => {
+      const origin = originOf(list);
+      return list.map((v) => (v.key !== cur.key || v.locked ? v : { ...v, body: r.common, overrides: ov,
+        baseline: v.key === origin.key ? v.baseline : sourceText(origin) }));
+    });
     setTab("all");
     setClaude(false);
     toast(perNetwork ? "Textes de Claude appliqués : relisez chaque onglet" : "Texte de Claude appliqué");
   };
 
-  const tabs = [["all", "Texte commun"], ...chosen.map((a) => [a.id, `${NETWORKS[a.platform].label}${overrides[a.id] != null ? " •" : ""}`])];
+  const twins = (a) => chosen.filter((b) => b.platform === a.platform).length > 1;
+  const tabName = (a) => `${NETWORKS[a.platform].label}${twins(a) ? ` ${a.handle ? `@${a.handle}` : a.name}` : ""}${a.language && a.language !== cur.language ? ` (${a.language.toUpperCase()})` : ""}`;
+  const tabs = [["all", "Texte commun"], ...chosen.map((a) => [a.id, `${tabName(a)}${overrides[a.id] != null ? " •" : ""}`])];
   const tabAccount = chosen.find((a) => a.id === tab);
   return (
     <>
@@ -468,6 +599,57 @@ export default function Composer({ editId, copyId, recycleId, date }) {
       )}
       <div className="compose">
         <div className="card stack">
+          <div className="field" id="langs">
+            <span className="label">{grouped ? "Langues : un post par langue" : "Langues"}</span>
+            <div className="langs">
+              {grouped && versions.map((v) => {
+                const [tone, text] = v.locked ? ["neutral", "publiée"] : translating.includes(v.key) ? ["info", "traduction…"]
+                  : toTranslate(v, src) ? ["warn", "à traduire"] : isStale(v, src) ? ["warn", "à revoir"] : v.key === src.key ? ["neutral", "original"] : isEmpty(v) ? ["neutral", "vide"] : ["ok", "prête"];
+                return (
+                  <button key={v.key} type="button" className="lang" data-lang={v.language} aria-pressed={v.key === cur.key} onClick={() => openVersion(v)}>
+                    {langName(v.language)} <Chip tone={tone}>{text}</Chip></button>
+                );
+              })}
+              {free.length > 0 && (
+                <select id="add-lang" className="select small" style={{ width: "auto" }} aria-label="Ajouter une langue" value="" disabled={translating.length > 0}
+                  onChange={(e) => e.target.value && addLang(e.target.value)}>
+                  <option value="">+ Ajouter une langue</option>
+                  {free.map((l) => <option key={l.code} value={l.code}>{langName(l.code)}</option>)}
+                </select>
+              )}
+            </div>
+            {!grouped && <span className="small muted" style={{ fontWeight: 400 }}>Facultatif. Votre texte est considéré en {langName(fallback).toLowerCase()} ; vous pourrez changer sa langue après en avoir ajouté une.</span>}
+            {grouped && isOrigin && !cur.locked && (
+              <div className="row" style={{ gap: 8 }}>
+                <label className="small row" style={{ gap: 6 }}>Langue de ce texte
+                  <select id="source-lang" className="select small" style={{ width: "auto" }} value={cur.language} disabled={translating.length > 0}
+                    onChange={(e) => setter("language")(e.target.value)}>
+                    {!cur.language && <option value="">À choisir</option>}
+                    {languages.filter((l) => l.code === cur.language || !versions.some((v) => v.language === l.code)).map((l) => <option key={l.code} value={l.code}>{langName(l.code)}</option>)}
+                  </select></label>
+                {todo.length > 0 && !isEmpty(src) && <button type="button" id="translate-all" className="btn small" disabled={translating.length > 0} onClick={() => translate(todo)}>
+                  <Icon name="sparkle" size={14} />{translating.length ? "Traduction…" : `Traduire avec Claude (${todo.length} langue${todo.length > 1 ? "s" : ""})`}</button>}
+              </div>
+            )}
+            {grouped && !isOrigin && !cur.locked && (
+              <div className="row" style={{ gap: 8 }}>
+                <button type="button" id="translate-one" className="btn small" disabled={translating.length > 0 || isEmpty(src)} onClick={() => translate([cur])}>
+                  <Icon name="sparkle" size={14} />{translating.includes(cur.key) ? "Traduction…" : `${isEmpty(cur) ? "Traduire" : "Retraduire"} depuis l'original avec Claude`}</button>
+                {isStale(cur, src) && <button type="button" id="mark-ok" className="btn small" onClick={() => setter("baseline")(sourceText(src))}>
+                  <Icon name="check" size={14} />C'est à jour</button>}
+                <button type="button" id="remove-lang" className="btn small ghost" disabled={translating.length > 0} onClick={() => removeLang(cur)}><Icon name="trash" size={14} />Retirer cette langue</button>
+              </div>
+            )}
+            {isStale(cur, src) && <div className="notice warn small"><Icon name="alert" size={16} />L'original a changé depuis cette traduction. Corrigez-la ou retraduisez-la, puis relisez. Rien n'est remplacé sans votre accord.</div>}
+            {grouped && cur.locked && <div className="notice info small"><Icon name="alert" size={16} />Cette version est publiée ou en cours d'envoi : elle ne se modifie plus. Vous pouvez encore modifier les autres langues ou en ajouter.</div>}
+            {multi && !isOrigin && !cur.locked && <span className="small muted" style={{ fontWeight: 400 }}>
+              {own.length === 0 ? "Les médias, le lien et les autres options suivent l'original. Si vous les modifiez ici, ils changent seulement pour cette langue."
+                : <>Propre à cette langue : {own.map((k) => FOLLOW_LABELS[k]).join(", ")}. <button type="button" id="follow-origin" className="btn ghost small"
+                  onClick={() => setVersions((list) => list.map((v) => (v.key === cur.key ? { ...v, ...Object.fromEntries(own.map((k) => [k, null])) } : v)))}>Reprendre ceux de l'original</button></>}
+            </span>}
+          </div>
+
+          <fieldset className="plain" disabled={cur.locked || translating.includes(cur.key)}>
           <div className="field">
             <span className="label">Publier sur</span>
             <div className="targets">
@@ -523,7 +705,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
           <div className="row" style={{ gap: 8, marginTop: -6 }}>
             <button type="button" id="btn-library" className="btn small" onClick={() => setLibrary(true)}><Icon name="folder" size={14} />Bibliothèque : hashtags, signatures…</button>
           </div>
-          <TranslateBar projectId={projectId} accounts={chosen} body={body} hasLink={hasLink} languages={languages} onApply={applyTranslations} />
+          <TranslateBar projectId={projectId} accounts={chosen.filter((a) => a.language !== cur.language)} body={body} hasLink={hasLink} languages={languages} onApply={applyTranslations} />
 
           <div className="field">
             <span className="label">Médias</span>
@@ -587,11 +769,16 @@ export default function Composer({ editId, copyId, recycleId, date }) {
             <span className="label">Quand</span>
             <div className="row">
               <Seg label="Moment de publication" value={mode} onChange={setMode}
-                options={[{ value: "now", label: "Maintenant" }, { value: "at", label: "Programmer" }, { value: "queue", label: "Prochain créneau" }]} />
+                options={[...(multi && !isOrigin ? [{ value: "after", label: "Après l'original" }] : []), { value: "now", label: "Maintenant" }, { value: "at", label: "Programmer" }, { value: "queue", label: "Prochain créneau" }]} />
+              {mode === "after" && multi && !isOrigin && (
+                <select id="post-delay" className="select" style={{ width: "auto" }} aria-label="Délai après l'original" value={cur.delay} onChange={(e) => setDelay(Number(e.target.value))}>
+                  {[...new Set([1, 2, 4, 6, 12, 24, 48, cur.delay])].sort((x, y) => x - y).map((h) => <option key={h} value={h}>{h} h après</option>)}
+                </select>
+              )}
               {mode === "at" && <input id="post-when" className="input" type="datetime-local" style={{ width: "auto" }} value={when} onChange={(e) => setWhen(e.target.value)} />}
               {mode === "queue" && (slotCount === 0
                 ? <span className="small muted">Ce projet n'a pas de créneaux. <a href="#/projets">Les définir dans Projets</a></span>
-                : <span className="small" id="next-slot">{nextSlot ? <>Prochain créneau libre : <b>{fmtDateTime(nextSlot)}</b></> : nextSlot === null ? "Aucun créneau libre" : "…"}</span>)}
+                : multi ? <span className="small" id="next-slot">Chaque langue prend un créneau libre différent.</span> : <span className="small" id="next-slot">{nextSlot ? <>Prochain créneau libre : <b>{fmtDateTime(nextSlot)}</b></> : nextSlot === null ? "Aucun créneau libre" : "…"}</span>)}
             </div>
           </div>
 
@@ -607,19 +794,31 @@ export default function Composer({ editId, copyId, recycleId, date }) {
             <div className="field">
               <span className="label">Réglages YouTube</span>
               {chosen.filter((a) => a.platform === "youtube").map((a) => <YouTubePanel key={a.id} account={a} text={textFor(a.id)}
-                value={ytOpts[a.id]} onChange={(v) => setYtOpts((s) => ({ ...s, [a.id]: v }))} />)}
+                value={ytFor(cur, src, a.id)} onChange={(v) => setYtOpts((s) => ({ ...s, [a.id]: v }))} />)}
+            </div>
+          )}
+
+          </fieldset>
+
+          {multi && (
+            <div className="field" id="plan"><span className="label">Récapitulatif</span>
+              {versions.map((v) => <span key={v.key} className="small" style={{ fontWeight: 400 }}><b>{langName(v.language)}</b> : {whenLabel(v)} · {v.selected.length} compte{v.selected.length > 1 ? "s" : ""}
+                {!v.locked && !toSend.includes(v) && <span className="muted"> · déjà enregistrée, inchangée</span>}</span>)}
+              {tooClose(versions, src).map((t) => <div key={t} className="notice warn small"><Icon name="alert" size={16} />{t}</div>)}
             </div>
           )}
 
           {issues.length > 0 && <div className="stack" style={{ gap: 6 }}>{issues.map((t) => <div key={t} className="notice danger"><Icon name="alert" size={16} />{t}</div>)}</div>}
           {notes.length > 0 && <div className="stack" style={{ gap: 6 }}>{notes.map((t) => <div key={t} className="notice warn"><Icon name="alert" size={16} />{t}</div>)}</div>}
 
-          {review && <p className="small muted" style={{ margin: 0 }}>Validation à deux : un administrateur doit accepter ce post avant qu'il parte {mode === "now" ? "(il partira dès la validation)" : "(à l'heure choisie, ou dès la validation si elle est passée)"}.</p>}
-          {ttChosen.length > 0 && <TikTokConsent options={ttChosen.map((a) => ttOpts[a.id])} />}
+          {review && multi && <p className="small muted" style={{ margin: 0 }}>Validation à deux : un administrateur doit accepter chaque langue avant qu'elle parte.</p>}
+          {review && !multi && <p className="small muted" style={{ margin: 0 }}>Validation à deux : un administrateur doit accepter ce post avant qu'il parte {mode === "now" ? "(il partira dès la validation)" : "(à l'heure choisie, ou dès la validation si elle est passée)"}.</p>}
+          {ttAll.length > 0 && <TikTokConsent options={versions.filter((v) => !v.locked).flatMap((v) => ttAll.filter((a) => v.selected.includes(a.id)).map((a) => v.ttOpts[a.id]))} />}
           <div className="actions">
-            <button type="button" className="btn" disabled={busy} onClick={() => save(true)}>Enregistrer le brouillon</button>
-            <button type="button" className="btn primary" disabled={busy || issues.length > 0 || chosen.length === 0 || uploading > 0}
-              onClick={() => save(false)}>{review ? "Envoyer pour validation" : mode === "now" ? `Publier sur ${chosen.length} compte${chosen.length > 1 ? "s" : ""}` : mode === "queue" ? "Ajouter à la file" : "Programmer"}</button>
+            <button type="button" id="save-draft" className="btn" disabled={busy || translating.length > 0} onClick={() => save(true)}>{toSend.length > 1 ? "Enregistrer les brouillons" : "Enregistrer le brouillon"}</button>
+            <button type="button" id="save-post" className="btn primary" disabled={busy || translating.length > 0 || issues.length > 0 || uploading > 0 || (multi ? !toSend.length && !removed.length : chosen.length === 0)}
+              onClick={() => save(false)}>{multi ? (!toSend.length ? "Enregistrer" : review ? "Envoyer pour validation" : `${toSend.some((v) => v.mode === "now") ? "Publier et programmer" : "Programmer"} (${toSend.length} langue${toSend.length > 1 ? "s" : ""})`)
+                : review ? "Envoyer pour validation" : mode === "now" ? `Publier sur ${chosen.length} compte${chosen.length > 1 ? "s" : ""}` : mode === "queue" ? "Ajouter à la file" : "Programmer"}</button>
           </div>
         </div>
 
@@ -630,9 +829,9 @@ export default function Composer({ editId, copyId, recycleId, date }) {
               const bad = problems(rules, a.platform, t, kinds, hasLink).length > 0;
               return (
                 <div key={a.id} className="card" style={{ padding: 14 }}>
-                  <div className="pv-head"><Net platform={a.platform} />{NETWORKS[a.platform].label}
+                  <div className="pv-head"><Net platform={a.platform} />{tabName(a)}{multi && <Chip>{langName(cur.language)}</Chip>}
                     {bad ? <Chip tone="bad">À corriger</Chip> : <Chip tone="ok">Prêt</Chip>}</div>
-                  <Preview account={a} text={t} media={media} project={project} autoCrop={autoCrop} yt={ytOpts[a.id]}
+                  <Preview account={a} text={t} media={media} project={project} autoCrop={autoCrop} yt={ytFor(cur, src, a.id)}
                     link={linkFor(a.platform)} />
                 </div>
               );
@@ -640,7 +839,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
         </div>
       </div>
       {claude && <ClaudeDialog projectId={projectId} project={project} platforms={[...new Set(chosen.map((a) => a.platform))]}
-        currentText={body} kinds={kinds} preset={presetAsk} mediaIds={media.map((m) => m.id)} hasLink={hasLink} status={aiStatus} isAdmin={me?.is_admin}
+        currentText={body} language={cur.language} kinds={kinds} preset={presetAsk} mediaIds={media.map((m) => m.id)} hasLink={hasLink} status={aiStatus} isAdmin={me?.is_admin}
         onApply={(r, per) => { setPresetAsk(""); applyClaude(r, per); }} onClose={() => { setPresetAsk(""); setClaude(false); }} />}
       {picker && (
         <MediaPicker projectId={projectId} chosen={media} onClose={() => setPicker(false)}

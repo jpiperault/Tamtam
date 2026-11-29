@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { useApp } from "../App.jsx";
 import { DAYS } from "../rules.js";
+import { langName } from "../versions.js";
 import { Chip, Dialog, Field, Icon, useRun } from "../ui.jsx";
 
 const sortSlots = (l) => [...l].sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
@@ -46,6 +47,34 @@ function SlotsDialog({ project, onClose, onSaved }) {
   );
 }
 
+function LanguagesDialog({ project, onClose, onSaved }) {
+  const run = useRun();
+  const [all, setAll] = useState([]);
+  const [main, setMain] = useState(project.languages?.[0] || "fr");
+  const [others, setOthers] = useState((project.languages || []).slice(1));
+  useEffect(() => { api.get("/ai/languages").then(setAll).catch(() => {}); }, []);
+  const toggle = (code) => setOthers(others.includes(code) ? others.filter((c) => c !== code) : [...others, code]);
+  const save = async () => {
+    if (await run(() => api.patch(`/projects/${project.id}`, { languages: [main, ...others.filter((c) => c !== main)] }), "Langues enregistrées")) onSaved();
+  };
+  return (
+    <Dialog title={`Langues des posts · ${project.name}`} onClose={onClose}>
+      <div className="stack">
+        <p className="small muted" style={{ margin: 0 }}>« Nouveau post » s'ouvre avec un onglet par langue choisie. Vous pouvez en retirer ou en ajouter pour chaque post.</p>
+        <label className="field">J'écris en
+          <select id="lang-main" className="select" value={main} onChange={(e) => setMain(e.target.value)}>
+            {all.map((l) => <option key={l.code} value={l.code}>{langName(l.code)}</option>)}</select></label>
+        <div className="field"><span className="label">Je publie aussi en</span>
+          <div className="langs">{all.filter((l) => l.code !== main).map((l) => (
+            <button key={l.code} type="button" className="lang" data-lang={l.code} aria-pressed={others.includes(l.code)} onClick={() => toggle(l.code)}>{langName(l.code)}</button>
+          ))}</div></div>
+        <div className="dialog-foot"><button type="button" className="btn" onClick={onClose}>Annuler</button>
+          <button type="button" id="langs-save" className="btn primary" disabled={!all.length} onClick={save}>Enregistrer</button></div>
+      </div>
+    </Dialog>
+  );
+}
+
 function ProjectForm({ initial, onClose, onSaved }) {
   const run = useRun();
   const [f, setF] = useState(initial || { name: "", url: "", description: "", color: "#0E6E5C" });
@@ -78,6 +107,7 @@ export default function Projects() {
   const run = useRun();
   const [edit, setEdit] = useState(null);
   const [slotsOf, setSlotsOf] = useState(null);
+  const [langsOf, setLangsOf] = useState(null);
   const saved = async (p) => {
     setEdit(null);
     await refreshProjects();
@@ -105,6 +135,7 @@ export default function Projects() {
                 {!p.archived && <button type="button" className="btn small" onClick={() => { setProjectId(p.id); window.location.hash = "#/comptes"; }}>Ouvrir</button>}
                 <button type="button" className="btn small" onClick={() => setEdit(p)}>Modifier</button>
                 {!p.archived && <button type="button" className="btn small" onClick={() => setSlotsOf(p)}><Icon name="clock" size={14} />Créneaux{p.slots?.length ? ` (${p.slots.length})` : ""}</button>}
+                {!p.archived && <button type="button" className="btn small" onClick={() => setLangsOf(p)}>Langues{p.languages?.length > 1 ? ` (${p.languages.length})` : ""}</button>}
                 <button type="button" className="btn small" onClick={() => archive(p)}>{p.archived ? "Réactiver" : "Archiver"}</button>
               </div>
             </div>
@@ -112,6 +143,7 @@ export default function Projects() {
         </div>
       )}
       {slotsOf && <SlotsDialog project={slotsOf} onClose={() => setSlotsOf(null)} onSaved={() => { setSlotsOf(null); refreshProjects(); }} />}
+      {langsOf && <LanguagesDialog project={langsOf} onClose={() => setLangsOf(null)} onSaved={() => { setLangsOf(null); refreshProjects(); }} />}
       {edit && <ProjectForm initial={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={saved} />}
     </>
   );

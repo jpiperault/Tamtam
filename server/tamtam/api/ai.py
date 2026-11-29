@@ -45,6 +45,7 @@ class DraftIn(BaseModel):
     media_kinds: list[str] = Field(default_factory=list, max_length=35)
     has_link: bool = False
     media_ids: list[int] = Field(default_factory=list, max_length=35)   # médias montrés à Claude
+    language: str = Field(default="", max_length=5)                     # vide : langue de la consigne
 
 
 @router.post("/ai/draft")
@@ -55,6 +56,8 @@ async def make_draft(body: DraftIn, request: Request, user=Depends(current_user)
         raise HTTPException(422, "choisissez au moins un compte avant de demander à Claude")
     if not body.instructions.strip() and not body.current_text.strip():
         raise HTTPException(422, "dites à Claude ce que vous voulez annoncer, ou écrivez un premier jet à améliorer")
+    if body.language and body.language not in ai.LANGUAGES:
+        raise HTTPException(422, "langue non prise en charge")
     kinds = [k for k in body.media_kinds if k in ("image", "video")]
     shown = []
     if body.media_ids:
@@ -79,7 +82,7 @@ async def make_draft(body: DraftIn, request: Request, user=Depends(current_user)
         key = request.app.state.vault.open(s["api_key_enc"])
         try:
             d = await ai.draft(key, s["model"], project, body.instructions, body.current_text, body.tone, platforms,
-                               body.has_link, kinds, shown)
+                               body.has_link, kinds, shown, body.language)
         except ai.AIError as exc:
             await conn.execute("INSERT INTO ai_calls(user_id, project_id, model, ok) VALUES (%s,%s,%s,false)",
                                (user["id"], project["id"], s["model"]))
@@ -143,14 +146,16 @@ async def make_campaign(body: CampaignIn, request: Request, user=Depends(current
 
 class TranslateItem(BaseModel):
     key: str = Field(min_length=1, max_length=40)        # identifiant du compte, côté écran de rédaction
-    platform: str
+    platform: str = ""                                   # réseau d'un texte adapté
+    platforms: list[str] = Field(default_factory=list, max_length=8)   # texte commun : réseaux qui l'utilisent
+    kind: str = Field(default="text", pattern="^(text|title)$")        # title : titre YouTube
     language: str
     text: str = Field(min_length=1, max_length=10000)
 
 
 class TranslateIn(BaseModel):
     project_id: int
-    items: list[TranslateItem] = Field(min_length=1, max_length=20)
+    items: list[TranslateItem] = Field(min_length=1, max_length=41)   # texte commun, 20 textes adaptés, 20 titres
     has_link: bool = False
 
 
@@ -160,7 +165,7 @@ async def make_translation(body: TranslateIn, request: Request, user=Depends(cur
     project = await project_or_404(conn, body.project_id)
     items = [i.model_dump() for i in body.items]
     for i in items:
-        if i["platform"] not in PLATFORMS or i["language"] not in ai.LANGUAGES:
+        if any(p not in PLATFORMS for p in ai.item_platforms(i)) or i["language"] not in ai.LANGUAGES:
             raise HTTPException(422, "réseau ou langue non pris en charge")
     if len({i["key"] for i in items}) != len(items):
         raise HTTPException(422, "deux éléments ont la même clé")
@@ -187,9 +192,9 @@ async def make_translation(body: TranslateIn, request: Request, user=Depends(cur
                            "VALUES (%s,%s,%s,%s,%s)", (user["id"], project["id"], d.model, d.input_tokens,
                                                          d.output_tokens))
         await conn.commit()
-    plat = {i["key"]: i["platform"] for i in items}
+    by_key = {i["key"]: i for i in items}
     return {"texts": d.versions, "note": d.note, "model": d.model,
-            "too_long": [k for k, t in d.versions.items() if ai.too_long(plat[k], t, body.has_link)]}
+            "too_long": [k for k, t in d.versions.items() if ai.item_too_long(by_key[k], t, body.has_link)]}
 
 
 @router.get("/ai/languages")

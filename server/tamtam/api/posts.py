@@ -1,6 +1,8 @@
 """Posts : création (brouillon, immédiat ou programmé), modification, liste, nouvel essai."""
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -11,6 +13,7 @@ from .. import notify, platforms, slots, worker
 from .common import admin_user, current_user, fetchall, fetchone, get_conn, project_or_404
 
 router = APIRouter()
+EDITABLE = ("draft", "scheduled", "review")
 
 
 class TikTokOptions(BaseModel):
@@ -59,6 +62,27 @@ class PostIn(BaseModel):
     scheduled_at: datetime | None = None
 
 
+async def content_hash(conn, post_id: int) -> str:
+    """Empreinte des textes d'un post : texte commun, textes adaptés et titres YouTube."""
+    post = await fetchone(conn, "SELECT body FROM posts WHERE id=%s", (post_id,))
+    targets = await fetchall(conn, "SELECT platform, social_account_id, body_override, options->>'title' AS title "
+                                   "FROM post_targets WHERE post_id=%s", (post_id,))
+    parts = sorted([t["platform"], t["social_account_id"] or 0, t["body_override"] or "", t["title"] or ""]
+                   for t in targets if t["body_override"] or t["title"])
+    return hashlib.sha256(json.dumps([post["body"] if post else "", parts]).encode()).hexdigest()
+
+
+async def _versions(conn, post: dict) -> tuple[list[dict], bool]:
+    """Toutes les versions linguistiques du post (lui compris), et vrai si sa traduction est à revoir."""
+    if not post["group_id"]:
+        return [], False
+    rows = await fetchall(conn, "SELECT id, language, status, scheduled_at, source_hash IS NULL AS original FROM posts "
+                                "WHERE group_id=%s ORDER BY (source_hash IS NULL) DESC, id", (post["group_id"],))
+    origin = next((r["id"] for r in rows if r["original"]), None)
+    stale = bool(post["source_hash"] and origin and post["source_hash"] != await content_hash(conn, origin))
+    return rows, stale
+
+
 async def _post_full(conn, post_id: int) -> dict | None:
     post = await fetchone(conn, "SELECT p.*, u.name AS author FROM posts p LEFT JOIN users u ON u.id=p.created_by "
                                 "WHERE p.id=%s", (post_id,))
@@ -75,6 +99,7 @@ async def _post_full(conn, post_id: int) -> dict | None:
                       "duration_s": m["duration_s"], "width": m["width"], "height": m["height"]}
                      for m in await fetchall(conn, "SELECT m.* FROM post_media pm JOIN media m ON m.id=pm.media_id "
                                                    "WHERE pm.post_id=%s ORDER BY pm.position", (post_id,))]
+    post["versions"], post["translation_stale"] = await _versions(conn, post)
     return post
 
 
@@ -173,6 +198,23 @@ def _sched(body: PostIn) -> tuple[str, datetime | None]:
     return "scheduled", body.scheduled_at   # at, ou queue (heure du créneau trouvée par _validate)
 
 
+async def insert_post(conn, body: PostIn, user_id: int, status: str, when: datetime | None) -> int:
+    row = await fetchone(conn, "INSERT INTO posts(project_id, created_by, body, link_url, campaign, facebook_short_link, "
+                               "auto_crop, recycled_from, scheduled_at, status) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                               "RETURNING id",
+                         (body.project_id, user_id, body.body, body.link_url.strip(), body.campaign.strip(),
+                          body.facebook_short_link, body.auto_crop, body.recycled_from, when, status))
+    return row["id"]
+
+
+async def update_post_row(conn, post_id: int, body: PostIn, status: str, when: datetime | None) -> None:
+    """Ne touche ni à la langue ni au groupe : l'appli Android, qui ne les connaît pas, ne peut pas les effacer."""
+    await conn.execute("UPDATE posts SET body=%s, link_url=%s, campaign=%s, facebook_short_link=%s, auto_crop=%s, "
+                       "scheduled_at=%s, status=%s, updated_at=now() WHERE id=%s",
+                       (body.body, body.link_url.strip(), body.campaign.strip(), body.facebook_short_link,
+                        body.auto_crop, when, status, post_id))
+
+
 @router.post("/posts", status_code=201)
 async def create_post(body: PostIn, request: Request, user=Depends(current_user), conn=Depends(get_conn)):
     accounts, media = await _validate(conn, body, request.app.state.settings.timezone)
@@ -180,17 +222,13 @@ async def create_post(body: PostIn, request: Request, user=Depends(current_user)
     review = await _needs_review(conn, user, body)
     if review:
         status = "review"
-    row = await fetchone(conn, "INSERT INTO posts(project_id, created_by, body, link_url, campaign, facebook_short_link, "
-                               "auto_crop, recycled_from, scheduled_at, status) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-                               "RETURNING id",
-                         (body.project_id, user["id"], body.body, body.link_url.strip(), body.campaign.strip(),
-                          body.facebook_short_link, body.auto_crop, body.recycled_from, when, status))
-    await _write(conn, row["id"], body, accounts, media)
+    post_id = await insert_post(conn, body, user["id"], status, when)
+    await _write(conn, post_id, body, accounts, media)
     await conn.commit()
     if review:
         project = await project_or_404(conn, body.project_id)
-        _review_alert(request, row["id"], user["name"] or user["email"], project["name"], body.body)
-    return await _post_full(conn, row["id"])
+        _review_alert(request, post_id, user["name"] or user["email"], project["name"], body.body)
+    return await _post_full(conn, post_id)
 
 
 @router.put("/posts/{post_id}")
@@ -198,17 +236,14 @@ async def update_post(post_id: int, body: PostIn, request: Request, user=Depends
     post = await fetchone(conn, "SELECT * FROM posts WHERE id=%s FOR UPDATE", (post_id,))
     if not post:
         raise HTTPException(404, "post introuvable")
-    if post["status"] not in ("draft", "scheduled", "review") or post["project_id"] != body.project_id:
+    if post["status"] not in EDITABLE or post["project_id"] != body.project_id:
         raise HTTPException(409, "ce post est déjà en cours de publication ou publié : dupliquez-le pour le modifier")
     accounts, media = await _validate(conn, body, request.app.state.settings.timezone, post_id)
     status, when = _sched(body)
     review = await _needs_review(conn, user, body)
     if review:
         status = "review"
-    await conn.execute("UPDATE posts SET body=%s, link_url=%s, campaign=%s, facebook_short_link=%s, auto_crop=%s, "
-                       "scheduled_at=%s, status=%s, updated_at=now() WHERE id=%s",
-                       (body.body, body.link_url.strip(), body.campaign.strip(), body.facebook_short_link,
-                        body.auto_crop, when, status, post_id))
+    await update_post_row(conn, post_id, body, status, when)
     await _write(conn, post_id, body, accounts, media)
     await conn.commit()
     if review and post["status"] != "review":

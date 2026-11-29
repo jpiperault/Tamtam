@@ -25,6 +25,7 @@ réseau ramène des visites.
   d'annonce à partir des notes de version ; **meilleurs moments pour publier** calculés d'après vos chiffres.
 - **Visuels d'annonce** générés à partir de modèles (carré, portrait, story, paysage), **traduction** par Claude
   pour les comptes dans une autre langue, **bibliothèque** de hashtags, signatures et textes par projet.
+- **Un post par langue** : versions liées, traduites par Claude, avec leurs propres comptes, heures et médias.
 - **Vidéos promo** verticales fabriquées à partir de captures et de vidéos du jeu ou de l'appli : 3 scénarios écrits
   par Claude (ou types), modifiables scène par scène.
 - **Calendrier** de la semaine, **médiathèque**, **utilisateurs** (administrateurs et membres).

@@ -266,3 +266,9 @@ th { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: v
 .vid-result { width: min(260px, 100%); aspect-ratio: 9 / 16; border-radius: 10px; background: #000; }
 .vid-summary { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
 .vid-media:disabled { opacity: .4; }
+
+/* Langues d'un post */
+fieldset.plain { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
+.langs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lang { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: none; color: inherit; font-weight: 600; }
+.lang[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
