@@ -1,5 +1,17 @@
 # Journal
 
+## 1.11.2 — 29 novembre 2026
+
+- Correction : un média utilisé par un post **à valider**, **en échec** ou **partiellement publié** pouvait être
+  supprimé (bouton de l'appli Android). Le post validé ou relancé pouvait alors partir sans son média. Tamtam refuse
+  maintenant la suppression tant que le post n'est pas entièrement publié, et explique pourquoi.
+- Correction : supprimer un média au moment où un post qui l'utilise est enregistré pouvait provoquer une erreur
+  serveur. L'une des deux actions attend maintenant l'autre, puis elle est refusée avec un message clair.
+
+Vérifié : bug reproduit par des tests avant la correction (à valider, en échec, partiellement publié), puis tests
+réussis après, y compris la validation ou la relance avec le média et les deux actions simultanées.
+**Pas encore vérifié** : le message affiché dans l'appli Android.
+
 ## 1.11.1 — 29 novembre 2026
 
 - Première version publiée avec les vidéos promo : l'image 1.11.0 n'a pas été construite, car Playwright 1.60 ne

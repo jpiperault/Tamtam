@@ -143,13 +143,16 @@ async def upload_media(project_id: int, request: Request, file: UploadFile = Fil
 
 @router.delete("/media/{media_id}")
 async def delete_media(media_id: int, request: Request, user=Depends(current_user), conn=Depends(get_conn)):
-    m = await fetchone(conn, "SELECT * FROM media WHERE id=%s", (media_id,))
+    # Verrou : un post enregistré au même moment avec ce média est pris en compte (ou refusé) avant de supprimer.
+    m = await fetchone(conn, "SELECT * FROM media WHERE id=%s FOR UPDATE", (media_id,))
     if not m:
         raise HTTPException(404, "média introuvable")
+    # Tout post pas entièrement publié peut encore partir : à valider, ou en échec (même partiel) puis relancé.
     used = await fetchone(conn, "SELECT 1 FROM post_media pm JOIN posts p ON p.id=pm.post_id WHERE pm.media_id=%s "
-                                "AND p.status IN ('draft','scheduled','publishing')", (media_id,))
+                                "AND p.status <> 'done'", (media_id,))
     if used:
-        raise HTTPException(409, "ce média est utilisé par un post pas encore publié")
+        raise HTTPException(409, "ce média est utilisé par un post pas entièrement publié (brouillon, à valider, "
+                                 "programmé, en cours ou en échec) : retirez-le du post ou supprimez le post d'abord")
     busy = await fetchone(conn, "SELECT 1 FROM videos WHERE project_id=%s AND status IN ('queued','rendering') AND "
                                 "(logo_id=%s OR media ? %s)", (m["project_id"], media_id, f"m{media_id}"))
     if busy:

@@ -93,11 +93,12 @@ async def _validate(conn, body: PostIn, tz: str = "Europe/Paris", post_id: int |
             raise HTTPException(422, "un des comptes choisis n'appartient pas à ce projet")
     media = []
     if body.media_ids:
-        rows = await fetchall(conn, "SELECT id, kind FROM media WHERE project_id=%s AND id = ANY(%s)",
+        rows = await fetchall(conn, "SELECT id, kind FROM media WHERE project_id=%s AND id = ANY(%s) "
+                                    "ORDER BY id FOR KEY SHARE",      # pas supprimés avant la fin de l'enregistrement
                               (body.project_id, body.media_ids))
         by_id = {r["id"]: r for r in rows}
         if len(by_id) != len(set(body.media_ids)):
-            raise HTTPException(422, "un des médias n'appartient pas à ce projet")
+            raise HTTPException(422, "un des médias n'appartient pas à ce projet ou a été supprimé")
         media = [by_id[i] for i in dict.fromkeys(body.media_ids)]
     if body.mode != "draft":
         if not accounts:

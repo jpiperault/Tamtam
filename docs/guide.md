@@ -590,6 +590,10 @@ voient cette page. Un mot de passe changé par l'administrateur ferme les sessio
 
 ## En cas de problème
 
+- **« Ce média est utilisé par un post pas entièrement publié »** (suppression d'un média depuis l'appli Android) :
+  ce post peut encore partir et a besoin de son média. Retirez le média du post s'il est modifiable (brouillon, à
+  valider ou programmé). Si la publication a échoué sur un réseau, relancez-la ou supprimez le post de Tamtam (ce
+  qui est déjà paru sur les réseaux y reste). Attendez la fin si elle est en cours.
 - **« Publication interrompue par un redémarrage »** : Tamtam a redémarré pendant l'envoi. Vérifiez sur le réseau
   si le post est paru avant de cliquer « Réessayer », pour éviter un doublon.
 - **« Trop de requêtes » / « le service ne répond pas »** : Tamtam réessaie seul jusqu'à 3 fois (après 5 puis

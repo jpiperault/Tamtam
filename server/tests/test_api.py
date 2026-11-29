@@ -1035,6 +1035,110 @@ def test_two_step_approval(client, project, accounts):
     ok(client.put("/api/v1/admin/approval", json={"required": False}))
 
 
+# --- Médias protégés tant que le post n'est pas entièrement publié
+
+def _image(client, project) -> dict:
+    return ok(client.post(f"/api/v1/projects/{project['id']}/media",
+                          files={"file": ("photo.png", png_bytes(), "image/png")}), 201)
+
+
+def _post_with_media(client, project, media, account_ids, mode="now") -> dict:
+    return ok(client.post("/api/v1/posts", json={"project_id": project["id"], "mode": mode, "body": "Avec une image",
+                                                 "account_ids": account_ids, "media_ids": [media["id"]]}), 201)
+
+
+def _media_protected(client, post, media):
+    r = client.delete(f"/api/v1/media/{media['id']}")
+    assert r.status_code == 409 and "pas entièrement publié" in r.json()["detail"], r.text
+    assert [m["id"] for m in ok(client.get(f"/api/v1/posts/{post['id']}"))["media"]] == [media["id"]]
+    assert client.get(media["url"]).status_code == 200
+
+
+def test_media_kept_for_review(client, project, accounts):
+    m = _image(client, project)
+    ok(client.put("/api/v1/admin/approval", json={"required": True}))
+    try:
+        login(client, *MEMBER)
+        post = _post_with_media(client, project, m, [accounts["facebook"]["id"]])
+        assert post["status"] == "review"
+        _media_protected(client, post, m)
+    finally:
+        login(client, *ADMIN)
+        ok(client.put("/api/v1/admin/approval", json={"required": False}))
+    ok(client.post(f"/api/v1/posts/{post['id']}/approve"))
+    _media_protected(client, post, m)                                # programmé
+    run_worker(client)
+    post = ok(client.get(f"/api/v1/posts/{post['id']}"))
+    assert post["status"] == "done" and len(post["media"]) == 1
+    ok(client.delete(f"/api/v1/media/{m['id']}"))                    # entièrement publié : suppression permise
+    assert client.get(m["url"]).status_code == 404
+
+
+@pytest.mark.parametrize("networks, status", [(["x"], "failed"), (["x", "facebook"], "partial")])
+def test_media_kept_for_retry(client, project, accounts, networks, status):
+    m = _image(client, project)
+    post = _post_with_media(client, project, m, [accounts[n]["id"] for n in networks])
+    with psycopg.connect(URL, autocommit=True) as c:
+        c.execute("UPDATE post_targets SET social_account_id=NULL WHERE post_id=%s AND platform='x'", (post["id"],))
+    run_worker(client)
+    assert ok(client.get(f"/api/v1/posts/{post['id']}"))["status"] == status
+    _media_protected(client, post, m)
+    with psycopg.connect(URL, autocommit=True) as c:                 # le compte est reconnecté, puis on relance
+        c.execute("UPDATE post_targets SET social_account_id=%s WHERE post_id=%s AND platform='x'",
+                  (accounts["x"]["id"], post["id"]))
+    ok(client.post(f"/api/v1/posts/{post['id']}/retry"))
+    run_worker(client)
+    post = ok(client.get(f"/api/v1/posts/{post['id']}"))
+    assert post["status"] == "done" and len(post["media"]) == 1
+    ok(client.delete(f"/api/v1/media/{m['id']}"))
+
+
+def test_media_free_after_post_deleted(client, project, accounts):
+    m = _image(client, project)
+    post = _post_with_media(client, project, m, [], mode="draft")
+    _media_protected(client, post, m)
+    ok(client.delete(f"/api/v1/posts/{post['id']}"))
+    ok(client.delete(f"/api/v1/media/{m['id']}"))
+
+
+def test_media_delete_waits_for_post_being_saved(client, project, accounts):
+    """Un post enregistré pendant la suppression garde son média : la suppression attend, puis est refusée."""
+    import threading
+
+    m = _image(client, project)
+    post = ok(client.post("/api/v1/posts", json={"project_id": project["id"], "mode": "draft", "body": "x"}), 201)
+    out = []
+    with psycopg.connect(URL) as c:
+        c.execute("INSERT INTO post_media(post_id, media_id, position) VALUES (%s,%s,0)", (post["id"], m["id"]))
+        t = threading.Thread(target=lambda: out.append(client.delete(f"/api/v1/media/{m['id']}")), daemon=True)
+        t.start()
+        t.join(1)
+        assert t.is_alive()          # bloquée tant que l'enregistrement du post n'est pas terminé
+        c.commit()
+    t.join(10)
+    assert out and out[0].status_code == 409, out
+    _media_protected(client, post, m)
+    ok(client.delete(f"/api/v1/posts/{post['id']}"))
+
+
+def test_post_refused_if_media_being_deleted(client, project):
+    """Dans l'autre sens : un post enregistré pendant que son média est supprimé est refusé clairement."""
+    import threading
+
+    m = _image(client, project)
+    out = []
+    body = {"project_id": project["id"], "mode": "draft", "body": "x", "media_ids": [m["id"]]}
+    with psycopg.connect(URL) as c:
+        c.execute("DELETE FROM media WHERE id=%s", (m["id"],))
+        t = threading.Thread(target=lambda: out.append(client.post("/api/v1/posts", json=body)), daemon=True)
+        t.start()
+        t.join(1)
+        assert t.is_alive()
+        c.commit()
+    t.join(10)
+    assert out and out[0].status_code == 422 and "supprimé" in out[0].json()["detail"], out
+
+
 # --- 1.7 : boîte de réception
 
 def test_inbox_flow(client, project, accounts, monkeypatch):
