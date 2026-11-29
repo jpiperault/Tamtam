@@ -23,6 +23,12 @@ ENV PATH=/venv/bin:$PATH \
     WEB_DIST=/app/web/dist \
     PORT=8080
 COPY --from=deps /venv /venv
+# Vidéos promo : ffmpeg et Chromium réduit à son moteur de rendu. tini (processus n°1) nettoie les processus finis.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg tini fonts-noto-color-emoji \
+    && playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/*
 COPY server/tamtam /app/server/tamtam
 COPY docs/guide.md /app/server/tamtam/seed_docs/guide.md
 COPY --from=web /web/dist /app/web/dist
@@ -34,4 +40,5 @@ USER 10001:10001
 WORKDIR /app
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).status == 200 else 1)"
+ENTRYPOINT ["tini", "--"]
 CMD ["python", "-m", "tamtam"]

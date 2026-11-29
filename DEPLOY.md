@@ -16,7 +16,7 @@ dans PostgreSQL ; `/data` contient la documentation (recréée à chaque démarr
 | Version | le tag publié, par exemple `1.0.0` (jamais `latest`) |
 | Port interne | `8080` |
 | Adresse de santé | `/health` |
-| RAM max (Mo) | `512` (envoi de vidéos) |
+| RAM max (Mo) | `2048` (vidéos promo ; minimum `1536`) ; `512` suffit sans elles, voir « Vidéos promo » |
 | Base PostgreSQL | oui (Hangar fournit `DATABASE_URL`) |
 
 L'adresse doit être **publique** : Instagram, Facebook et TikTok téléchargent les médias à
@@ -70,6 +70,27 @@ joindre `https://api.anthropic.com`. Sont envoyés à Anthropic : la consigne, l
 la présentation du projet et, si l'utilisateur laisse la case cochée, les images du post (réduites à 1 568 px) ou
 4 images extraites de la vidéo (bibliothèque PyAV, incluse dans l'image Docker) ; jamais les jetons ni les comptes. Chaque appel est noté dans la table
 `ai_calls` (utilisateur, projet, jetons) pour la limite quotidienne et le suivi du coût.
+
+### Vidéos promo
+
+Un seul conteneur suffit. ffmpeg et Chromium (moteur de rendu seul) sont dans l'image, qui passe d'environ 340 Mo à
+1,3 Go : le premier déploiement est plus long. Aucune nouvelle variable d'environnement.
+
+1. Dans Hangar, passer **RAM max** à `2048` (minimum `1536`), **avant ou en même temps** que la version `1.11.0`, puis déployer.
+   Vérifier d'abord que le serveur a environ 1,5 Go de mémoire libre en plus (1 Go pour `1536`).
+2. Avec moins de 1 500 Mo, Tamtam marche normalement, mais « Créer une vidéo » explique qu'il faut plus de RAM.
+
+Mesuré en local, pour le rendu seul (source 4K, hors cache disque que Linux peut libérer) : 670 à 680 Mo pour une
+vidéo de 10 s et 1 060 Mo pour 45 s : le besoin augmente avec la durée. Une vidéo allongée à 60 s (le maximum dans
+l'éditeur) n'a pas été mesurée. Le reste sert à Tamtam et à l'envoi des médias, avec une marge.
+
+Le rendu tourne dans un processus séparé, un seul à la fois, avec une priorité CPU basse et sans les variables
+d'environnement secrètes. Si la mémoire manque, Linux arrête ce processus en premier et Tamtam continue ; la vidéo
+passe en échec avec un message clair. Un rendu coupé par un redémarrage ou un déploiement n'est pas relancé seul : il
+suffit de cliquer de nouveau. Il prend 25 à 30 secondes par seconde de vidéo sur le serveur de dev (1,5 CPU partagé).
+Pendant un rendu de 45 s, les images temporaires (`/tmp`) ont pris environ 180 Mo avec des vidéos de test ; garder 1 Go
+libre, car de vraies images peuvent peser plus. Les vidéos finies vont dans
+`/data/media`.
 
 ### Pages légales et alertes
 

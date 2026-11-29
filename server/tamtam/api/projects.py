@@ -150,6 +150,10 @@ async def delete_media(media_id: int, request: Request, user=Depends(current_use
                                 "AND p.status IN ('draft','scheduled','publishing')", (media_id,))
     if used:
         raise HTTPException(409, "ce média est utilisé par un post pas encore publié")
+    busy = await fetchone(conn, "SELECT 1 FROM videos WHERE project_id=%s AND status IN ('queued','rendering') AND "
+                                "(logo_id=%s OR media ? %s)", (m["project_id"], media_id, f"m{media_id}"))
+    if busy:
+        raise HTTPException(409, "ce média sert à une vidéo en cours de fabrication")
     await conn.execute("DELETE FROM post_media WHERE media_id=%s", (media_id,))
     await conn.execute("DELETE FROM media WHERE id=%s", (media_id,))
     await conn.commit()

@@ -1,0 +1,42 @@
+@font-face { font-family: Inter; font-weight: 400; src: url(/fonts/Inter-Regular.ttf); }
+@font-face { font-family: Inter; font-weight: 700; src: url(/fonts/Inter-Bold.ttf); }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1080px; height: 1920px; overflow: hidden; background: #000; font-family: Inter, sans-serif; }
+#stage, .scene { position: absolute; inset: 0; width: 1080px; height: 1920px; overflow: hidden; }
+#stage.punch { --bg: linear-gradient(160deg, var(--c1), var(--c2)); --ink: var(--on); --accent: var(--on); }
+#stage.clair { --bg: linear-gradient(165deg, #FFFFFF, #ECE8DF); --ink: #15201D; --accent: var(--c); }
+#stage.neon { --bg: radial-gradient(circle at 50% 28%, var(--glow), #0A0A12 62%); --ink: #FFFFFF; --accent: var(--lite); }
+.scene { background: var(--bg); color: var(--ink); will-change: transform, opacity; }
+.blob { position: absolute; border-radius: 50%; width: 900px; height: 900px; background: var(--accent); opacity: .10; }
+/* Zones couvertes par l'interface des réseaux : environ 210 px en haut, 400 px en bas, 130 px à droite. */
+.txt { position: absolute; left: 70px; width: 880px; font-weight: 700; line-height: 1.08; letter-spacing: -.02em;
+  text-wrap: balance; overflow-wrap: break-word; }
+.txt span { display: inline-block; white-space: pre; }
+.sub { display: block; font-weight: 400; font-size: .46em; line-height: 1.25; letter-spacing: 0; margin-top: .7em; opacity: .92; }
+.top { top: 215px; }
+.mid { top: 430px; height: 1050px; display: flex; flex-direction: column; justify-content: center; }
+.low { bottom: 430px; }
+.neon .txt { text-shadow: 0 0 34px var(--glow), 0 2px 14px rgba(0,0,0,.6); }
+.over, .neon .over { color: #fff; text-shadow: 0 4px 28px rgba(0,0,0,.75), 0 1px 4px rgba(0,0,0,.6); }
+.card { position: absolute; overflow: hidden; background: #000; box-shadow: 0 40px 90px rgba(0,0,0,.38); }
+.card.phone { border: 12px solid #0B0D0D; border-radius: 62px; }
+.card.wide { border-radius: 34px; }
+.neon .card { box-shadow: 0 0 90px var(--glow), 0 30px 70px rgba(0,0,0,.6); }
+.card img, .fill { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fill.contain { object-fit: contain; }
+/* Fond flou calculé en petit puis agrandi : bien plus rapide qu'un flou plein écran. */
+.backdrop { position: absolute; left: 0; top: 0; width: 180px; height: 320px; object-fit: cover; filter: blur(12px) brightness(.55);
+  transform-origin: 0 0; transform: scale(6.6) translate(-8px, -14px); }
+.shade { position: absolute; inset: 0; }
+.scene:has(.backdrop) { background: #0B0B10; }   /* sinon les bords du flou laissent voir le fond du style */
+.backdrop.soft { filter: blur(9px) brightness(.8) saturate(1.25); }
+.shade.all { background: rgba(0,0,0,.28); }
+.shade.foot { background: linear-gradient(to top, rgba(0,0,0,.72) 0, rgba(0,0,0,.6) 34%, rgba(0,0,0,0) 46%); }
+.shade.head { background: linear-gradient(to bottom, rgba(0,0,0,.72) 0, rgba(0,0,0,.6) 22%, rgba(0,0,0,0) 34%); }
+.end { position: absolute; left: 90px; right: 90px; top: 430px; height: 1050px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 52px; text-align: center; }
+.logo { width: 270px; height: 270px; border-radius: 62px; object-fit: contain; }
+.logo.letter { display: grid; place-items: center; font-size: 150px; font-weight: 700; background: var(--accent); color: var(--onaccent); }
+.name { font-size: 92px; font-weight: 700; line-height: 1.05; letter-spacing: -.02em; max-width: 100%; overflow-wrap: anywhere; }
+.cta { font-size: 46px; font-weight: 700; padding: 32px 56px; border-radius: 99px; background: var(--accent);
+  color: var(--onaccent); max-width: 100%; }

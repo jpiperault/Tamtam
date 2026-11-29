@@ -12,3 +12,4 @@ cryptography==49.0.0
 pillow==12.3.0
 anthropic==2.9.0
 av==19.0.2
+playwright==1.60.0

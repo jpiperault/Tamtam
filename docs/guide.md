@@ -111,6 +111,33 @@ Dans la zone **Médias**, **Créer un visuel** fabrique une image à partir d'un
 L'aperçu se met à jour à chaque changement. **Ajouter au post** enregistre le visuel en JPEG (format exigé par
 Instagram) dans la médiathèque et l'ajoute au post.
 
+### Créer une vidéo promo
+
+Dans « Nouveau post », zone **Médias**, **Créer une vidéo** fabrique une vidéo verticale (1080 × 1920) pour TikTok,
+Reels ou Shorts à partir de vos captures et de vos vidéos.
+
+1. Choisissez jusqu'à 12 médias, ou ajoutez-en (images, ou vidéos MP4 et MOV). Une vraie séquence du jeu donne de
+   meilleurs résultats qu'une capture.
+2. Indiquez l'appel à l'action (« Téléchargez l'appli »), la durée visée et, si vous voulez, le logo de l'écran de
+   fin. Le nom et la couleur viennent du projet.
+3. Demandez **3 scénarios avec Claude**, ou **3 scénarios types**. Claude s'appuie sur la présentation du projet
+   (obligatoire), vos captures et quelques images de chaque vidéo ; il n'entend pas le son et ne voit pas la vidéo
+   entière. Une demande compte comme une rédaction dans la limite quotidienne. Les scénarios types ne regardent pas
+   vos médias.
+4. Relisez le scénario. **Modifier** permet de changer les textes, les durées, l'ordre des scènes, l'extrait utilisé
+   (seconde de départ), la position du texte, le son et le style (Punch, Clair ou Néon).
+5. Cliquez sur **Fabriquer la vidéo**. Cela prend plusieurs minutes. Vous pouvez continuer votre post ou fermer la
+   page : la fabrication continue. Les vidéos sont fabriquées une par une.
+6. Regardez la vidéo, puis cliquez sur **Ajouter au post**. Elle est aussi rangée dans la médiathèque.
+
+Bon à savoir :
+
+- Le son vient seulement de vos vidéos, scène par scène. Tamtam n'ajoute ni musique ni voix.
+- Un logo transparent apparaît sur fond blanc, car Tamtam garde les images en JPEG.
+- Vérifiez toujours qu'aucun texte ne cache le jeu et que rien de personnel n'apparaît à l'écran.
+- « Refaire la vidéo » garde l'ancienne dans la médiathèque, car un post peut l'utiliser.
+- Si la fenêtre indique que la RAM est insuffisante, un administrateur doit l'augmenter dans Hangar (voir DEPLOY.md).
+
 ### Rédiger avec Claude
 
 Le bouton **Rédiger avec Claude**, au-dessus du texte, demande une proposition à Claude (l'IA

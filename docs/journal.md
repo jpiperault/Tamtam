@@ -1,5 +1,20 @@
 # Journal
 
+## 1.11.0 — 29 novembre 2026
+
+- **Vidéos promo** (« Créer une vidéo » dans Médias) : à partir de captures et de vidéos, Claude écrit 3 scénarios
+  (ou 3 scénarios types sans Claude). Chaque scène se modifie : texte, durée, extrait, cadrage, son. Tamtam fabrique
+  ensuite une vidéo 1080 × 1920 en arrière-plan ; elle va dans la médiathèque et s'ajoute au post en un clic.
+- Le rendu tourne dans le même conteneur, dans un processus séparé et peu prioritaire. **RAM à passer à 2048 Mo dans
+  Hangar, 1536 au minimum** (voir DEPLOY.md) ; l'image Docker passe à environ 1,3 Go.
+- Correction : sur téléphone, « Nouveau post » débordait en largeur quand beaucoup de comptes étaient connectés.
+
+Vérifié : vrai rendu dans l'image finale (bon extrait, son au bon moment, vidéo tournée par le téléphone, aucun
+processus ni fichier laissé derrière), scénarios avec un faux Claude, manque de mémoire provoqué (Tamtam continue),
+parcours complet dans le navigateur en mode simulation, affichage sur mobile. **Pas encore vérifié** : scénarios du
+vrai Claude dans Tamtam, déploiement sur Hangar, publication d'une de ces vidéos sur un vrai réseau, lecture dans un
+navigateur (le fichier H.264 a été contrôlé avec ffmpeg).
+
 ## 1.10.0 — 23 novembre 2026
 
 - **Visuels d'annonce** (« Créer un visuel » dans Médias) : modèles Annonce, Clair et Citation ; formats carré,

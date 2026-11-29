@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { useApp } from "../App.jsx";
 import { cropRatio, fmtDateTime, problems, textLength, toLocalInput, warnings, withUtm } from "../rules.js";
 import { Chip, Dialog, Icon, Loading, NETWORKS, Net, ORDER, Seg, useRun, useToast } from "../ui.jsx";
 import { LibraryDialog, TranslateBar, VisualDialog, appendSnippet } from "./ComposerTools.jsx";
+import { VideoDialog } from "./VideoDialog.jsx";
 
 const byNet = (a, b) => ORDER.indexOf(a.platform) - ORDER.indexOf(b.platform);
 
@@ -287,6 +288,8 @@ export default function Composer({ editId, copyId, recycleId, date }) {
   const [picker, setPicker] = useState(false);
   const [library, setLibrary] = useState(false);
   const [visual, setVisual] = useState(false);
+  const [video, setVideo] = useState(false);
+  const closeVideo = useCallback(() => setVideo(false), []);
   const [languages, setLanguages] = useState([]);
   useEffect(() => { api.get("/ai/languages").then(setLanguages).catch(() => {}); }, []);
   const [uploading, setUploading] = useState(0);
@@ -541,6 +544,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
               </button>
               <button type="button" className="drop" onClick={() => setPicker(true)}><span><Icon name="image" /><br />Médiathèque</span></button>
               <button type="button" id="btn-visual" className="drop" onClick={() => setVisual(true)}><span><Icon name="sparkle" /><br />Créer un visuel</span></button>
+              <button type="button" id="btn-video" className="drop" onClick={() => setVideo(true)}><span><Icon name="play" /><br />Créer une vidéo</span></button>
               <input ref={fileRef} type="file" accept="image/*,video/mp4,video/quicktime" multiple hidden
                 onChange={(e) => { upload([...e.target.files]); e.target.value = ""; }} />
             </div>
@@ -645,6 +649,8 @@ export default function Composer({ editId, copyId, recycleId, date }) {
       {library && <LibraryDialog projectId={projectId} onInsert={insertSnippet} onClose={() => setLibrary(false)} />}
       {visual && <VisualDialog project={project} images={media.filter((m) => m.kind === "image")} onClose={() => setVisual(false)}
         onCreated={(m) => { setMedia((c) => [...c, m]); setVisual(false); }} />}
+      {video && <VideoDialog project={project} media={media} onClose={closeVideo}
+        onUse={(m) => { setMedia((c) => (c.some((x) => x.id === m.id) ? c : [...c, m])); setVideo(false); }} />}
     </>
   );
 }

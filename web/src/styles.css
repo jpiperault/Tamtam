@@ -211,11 +211,11 @@ th { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: v
 .login .card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 14px; }
 
 @media (max-width: 1100px) {
-  .compose { grid-template-columns: 1fr; }
+  .compose { grid-template-columns: minmax(0, 1fr); }
   .previews { position: static; }
 }
 @media (max-width: 760px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar { position: static; height: auto; flex-direction: row; flex-wrap: wrap; gap: 6px; border-right: 0; border-bottom: 1px solid var(--line);
     padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); }
   .brand { padding: 0 6px 0 0; }
@@ -259,3 +259,10 @@ th { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: v
 .snippet-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .translate-bar .grow { min-width: 200px; }
 @media (max-width: 760px) { .visual-grid { grid-template-columns: 1fr; } }
+
+/* 1.11 : vidéos promo */
+.vid-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px; align-items: end; }
+.vid-scene { border-top: 1px solid var(--line); padding-top: 10px; }
+.vid-result { width: min(260px, 100%); aspect-ratio: 9 / 16; border-radius: 10px; background: #000; }
+.vid-summary { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
+.vid-media:disabled { opacity: .4; }

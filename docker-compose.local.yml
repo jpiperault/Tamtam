@@ -41,6 +41,6 @@ services:
       - ./.data:/data
     ports:
       - "127.0.0.1:${TAMTAM_PORT:-8092}:8080"
-    mem_limit: 512m
+    mem_limit: 1536m
     stop_grace_period: 10s
     restart: unless-stopped

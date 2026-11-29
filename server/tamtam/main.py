@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, ai, datadir, db, legal, log, media, security, seed, worker
+from .video import runner as video_runner
 from .api import router
 from .config import ConfigError, Settings, load_settings
 
@@ -94,18 +95,24 @@ def create_app(settings: Settings) -> FastAPI:
         admin_id = await _bootstrap_admin(settings, pool)
         media.media_dir(settings.data_dir)
         await worker.reset_interrupted(pool)
+        await video_runner.reset_interrupted(pool)
         if settings.demo_data and admin_id:
             async with pool.connection() as conn:
                 if await seed.seed_if_empty(conn, admin_id):
                     _log.info("données de démonstration ajoutées")
         stop = asyncio.Event()
-        task = asyncio.create_task(worker.run(app, stop)) if os.environ.get("TAMTAM_WORKER", "1") != "0" else None
+        background = os.environ.get("TAMTAM_WORKER", "1") != "0"
+        task = asyncio.create_task(worker.run(app, stop)) if background else None
+        video_task = asyncio.create_task(video_runner.run(app, stop)) if background else None
         _log.info("Tamtam %s prêt sur le port %d (adresse publique %s%s)", __version__, settings.port,
                   settings.public_url, ", mode simulation" if settings.simulation else "")
         try:
             yield
         finally:
             stop.set()
+            if video_task:      # un rendu dure plusieurs minutes : on le coupe tout de suite
+                video_task.cancel()
+                await asyncio.wait([video_task], timeout=1.0)
             if task:
                 try:
                     await asyncio.wait_for(task, 1.5)
@@ -293,7 +300,7 @@ class BodyLimit:
     """Refuse (413) les corps trop gros avant de les lire : 1 Mo pour l'API, la taille des médias pour leur envoi.
 
     Vérifie Content-Length, puis compte les octets reçus (envoi en morceaux), pour qu'un anonyme ne puisse pas
-    remplir la mémoire (limite 384 Mo) avec des requêtes géantes.
+    remplir la mémoire avec des requêtes géantes.
     """
 
     DEFAULT_MAX = 1024 * 1024

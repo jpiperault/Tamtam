@@ -1,0 +1,207 @@
+"""File d'attente des vidéos : un seul rendu à la fois, dans un processus séparé (job.py)."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import shutil
+import signal
+import sys
+import tempfile
+from functools import lru_cache
+from pathlib import Path
+
+from .. import log, media as media_mod
+from . import clips
+
+_log = log.get("video")
+TICK_S = 3
+TIMEOUT_S = 3600
+MIN_RAM_MB = 1500      # limite du conteneur en dessous de laquelle on ne lance pas de rendu (voir DEPLOY.md)
+NO_MEMORY = "mémoire insuffisante : raccourcissez la vidéo ou augmentez la RAM de Tamtam dans Hangar"
+
+
+class JobError(Exception):
+    pass
+
+
+def ram_limit_mb() -> int | None:
+    """Mémoire maximale du conteneur (None si elle n'est pas limitée)."""
+    for f in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            v = Path(f).read_text().strip()
+        except OSError:
+            continue
+        if v.isdigit() and int(v) < 2**50:
+            return int(v) // 2**20
+        return None
+    return None
+
+
+def oom_kills() -> int:
+    """Nombre de processus du conteneur arrêtés par manque de mémoire (0 si le système ne le dit pas)."""
+    try:
+        lines = Path("/sys/fs/cgroup/memory.events").read_text().splitlines()
+        return next((int(x.split()[1]) for x in lines if x.startswith("oom_kill ")), 0)
+    except (OSError, ValueError):
+        return 0
+
+
+@lru_cache(maxsize=1)
+def _missing_tool() -> str:
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        return "ffmpeg n'est pas installé sur ce serveur"
+    try:
+        import playwright  # noqa: F401
+    except ImportError:
+        return "le moteur de rendu n'est pas installé sur ce serveur"
+    return ""
+
+
+def unavailable() -> str:
+    """Raison pour laquelle aucun rendu n'est possible, ou texte vide."""
+    ram = ram_limit_mb()
+    if ram is not None and ram < MIN_RAM_MB:
+        return (f"Tamtam dispose de {ram} Mo de RAM, trop peu pour fabriquer une vidéo. Dans Hangar, passez "
+                "« RAM max » à la valeur indiquée dans DEPLOY.md, puis redéployez.")
+    return _missing_tool()
+
+
+async def run_job(job: dict, work: Path, on_progress) -> None:
+    """Lance job.py et suit sa progression. Dans tous les cas, plus rien ne tourne au retour."""
+    kills = oom_kills()
+    with open(work / "job.log", "w+b") as err:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "tamtam.video.job", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=err, cwd=str(work), start_new_session=True, env=clips.clean_env(
+                TMPDIR=str(work), PYTHONPATH=str(Path(__file__).parents[2]), PYTHONUNBUFFERED="1"))
+        try:
+            end = ""
+            async with asyncio.timeout(TIMEOUT_S):
+                with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                    proc.stdin.write(json.dumps(job).encode())
+                    await proc.stdin.drain()
+                proc.stdin.close()
+                async for raw in proc.stdout:
+                    line = raw.decode(errors="replace").strip()
+                    if line.startswith("P ") and line[2:].isdigit():
+                        await on_progress(min(99, int(line[2:])))
+                    elif line:
+                        end = line
+                await proc.wait()
+        except TimeoutError as exc:
+            raise JobError("rendu trop long : raccourcissez la vidéo") from exc
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            await proc.wait()
+        if end == "OK":
+            return
+        if proc.returncode == -signal.SIGKILL or oom_kills() > kills:
+            raise JobError(NO_MEMORY)
+        if end.startswith("E "):
+            raise JobError(end[2:])
+        err.seek(0)
+        detail = err.read().decode(errors="replace").strip()[-600:]
+        _log.warning("rendu arrêté (code %s) : %s", proc.returncode, detail)
+        raise JobError("rendu impossible : le détail est dans le journal de Tamtam")
+
+
+async def reset_interrupted(pool) -> None:
+    """Au démarrage : un rendu coupé n'est pas relancé seul (s'il a manqué de mémoire, il recommencerait sans fin)."""
+    async with pool.connection() as conn:
+        await conn.execute("UPDATE videos SET status='error', error='rendu interrompu par un redémarrage : "
+                           "relancez-le' WHERE status='rendering'")
+        await conn.commit()
+    for old in Path(tempfile.gettempdir()).glob("tamtam-video-*"):
+        shutil.rmtree(old, ignore_errors=True)
+
+
+async def claim(pool) -> dict | None:
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "UPDATE videos SET status='rendering', progress=0, error='' WHERE id = (SELECT id FROM videos "
+            "WHERE status='queued' ORDER BY queued_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *")
+        row = await cur.fetchone()
+        await conn.commit()
+        return row
+
+
+async def render_one(app, v: dict) -> None:
+    pool, data_dir = app.state.pool, app.state.settings.data_dir
+    work = Path(tempfile.mkdtemp(prefix="tamtam-video-"))
+    info, error = None, ""
+    try:
+        async with pool.connection() as conn:
+            cur = await conn.execute("SELECT p.name, p.color, m.token, m.ext FROM projects p LEFT JOIN media m "
+                                     "ON m.id=%s AND m.project_id=p.id WHERE p.id=%s", (v["logo_id"], v["project_id"]))
+            p = await cur.fetchone()
+            cur = await conn.execute("SELECT id, token, ext FROM media WHERE project_id=%s AND id = ANY(%s)",
+                                     (v["project_id"], [m["media_id"] for m in v["media"].values()]))
+            files = {r["id"]: r["token"] + r["ext"] for r in await cur.fetchall()}
+        if not p:
+            return
+        media = {k: {**m, "file": files[m["media_id"]]} for k, m in v["media"].items() if m["media_id"] in files}
+        project = {"name": p["name"], "color": p["color"], "logo_file": p["token"] + p["ext"] if p["token"] else ""}
+        out = work / "video.mp4"
+
+        async def progress(n: int) -> None:
+            async with pool.connection() as conn:
+                await conn.execute("UPDATE videos SET progress=%s WHERE id=%s", (n, v["id"]))
+                await conn.commit()
+
+        await run_job({"project": project, "scenario": v["scenario"], "media": media,
+                       "folder": str(media_mod.media_dir(data_dir)), "out": str(out)}, work, progress)
+        info = await asyncio.to_thread(media_mod.store, out, data_dir)
+    except (JobError, media_mod.MediaError) as exc:
+        error = str(exc)
+    except Exception:  # noqa: BLE001 - un rendu raté ne doit pas arrêter la file
+        _log.exception("rendu de la vidéo %s impossible", v["id"])
+        error = "rendu impossible : le détail est dans le journal de Tamtam"
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    try:
+        saved = await _finish(pool, v, info, error)
+    except Exception:
+        saved = False
+        raise
+    finally:
+        if info and not saved:
+            media_mod.remove(data_dir, info["token"], info["ext"])
+
+
+async def _finish(pool, v: dict, info: dict | None, error: str) -> bool:
+    """Enregistre le résultat. Faux si la vidéo a été supprimée pendant le rendu (avec son projet)."""
+    async with pool.connection() as conn:
+        cur = await conn.execute("SELECT id FROM videos WHERE id=%s FOR UPDATE", (v["id"],))
+        if not await cur.fetchone():
+            return False
+        if not info:
+            await conn.execute("UPDATE videos SET status='error', error=%s WHERE id=%s",
+                               (error or "rendu impossible", v["id"]))
+        else:
+            # L'ancien rendu reste dans la médiathèque : un post l'utilise peut-être.
+            cur = await conn.execute(
+                "INSERT INTO media(project_id, token, ext, filename, mime, kind, size, width, height, duration_s, "
+                "created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                (v["project_id"], info["token"], info["ext"], f"video-promo-{v['id']}.mp4", info["mime"],
+                 info["kind"], info["size"], info["width"], info["height"], info["duration_s"], v["created_by"]))
+            rid = (await cur.fetchone())["id"]
+            await conn.execute("UPDATE videos SET status='done', error='', progress=100, result_id=%s WHERE id=%s",
+                               (rid, v["id"]))
+        await conn.commit()
+        return True
+
+
+async def run(app, stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            v = await claim(app.state.pool)
+            if v:
+                await render_one(app, v)
+                continue
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("file des vidéos : %s", exc)
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(stop.wait(), TICK_S)

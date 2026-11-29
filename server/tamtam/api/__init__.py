@@ -1,8 +1,8 @@
 """Routes de l'API, toutes sous /api/v1."""
 from fastapi import APIRouter
 
-from . import admin, ai, auth, bio, connect, inbox, insights, library, posts, projects, releases, visuals
+from . import admin, ai, auth, bio, connect, inbox, insights, library, posts, projects, releases, videos, visuals
 
 router = APIRouter(prefix="/api/v1")
-for module in (auth, projects, connect, posts, admin, ai, insights, inbox, bio, releases, library, visuals):
+for module in (auth, projects, connect, posts, admin, ai, insights, inbox, bio, releases, library, visuals, videos):
     router.include_router(module.router)
