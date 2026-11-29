@@ -1,5 +1,25 @@
 # Journal
 
+## 1.13.0 — 29 novembre 2026
+
+- **Musique dans les vidéos promo** : bibliothèque commune à tous les projets (« Mes musiques » dans « Créer une
+  vidéo »), avec ambiance, licence, auteur et page de chaque morceau. Les fichiers sont convertis et mis à un volume
+  proche. Seules les personnes connectées à Tamtam peuvent écouter les morceaux seuls.
+- Claude choisit un morceau pour chaque scénario d'après son ambiance et sa description (il ne l'entend pas). Les
+  scénarios types choisissent selon leur style. Le morceau, le volume et l'instant de départ se changent ensuite.
+- Le morceau reprend en boucle si besoin, baisse quand on entend le jeu et se termine en douceur.
+- **CC BY** : le crédit est ajouté au texte du post sur le site et affiché dans les remarques de la vidéo.
+- Aucun morceau n'est fourni. Les sources envisagées ne convenaient pas : accès automatique interdit (OpenGameArt,
+  partie audio d'Openverse), site fermé (FreePD) ou choix trop limité dans nos recherches (Wikimedia Commons).
+- Technique : migration 0015 (table `music`, `videos.music`), fichiers dans `/data/music`. La musique est à part du
+  scénario : l'appli Android ne l'efface pas en modifiant un scénario.
+
+Vérifié : tests (formats convertis, fichiers piégés refusés, licences, choix avec un faux Claude, morceau protégé
+pendant la fabrication, boucle, baisse pendant le jeu et fin en douceur mesurées) ; parcours dans le navigateur en
+mode simulation, avec une vraie vidéo fabriquée, le crédit ajouté en deux langues et l'affichage à la taille d'un
+mobile. Le son d'essai était une simple note. **Pas encore vérifié** : vrais morceaux, choix du vrai Claude, réaction
+des réseaux à la musique, appli Android.
+
 ## 1.12.0 — 29 novembre 2026
 
 - **Un post par langue** : « Nouveau post » a un onglet par langue. Chaque langue a son texte, ses comptes, son heure,

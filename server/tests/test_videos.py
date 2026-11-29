@@ -15,7 +15,7 @@ from PIL import Image
 
 from test_api import URL, client, login, ok, png_bytes, project  # noqa: F401 - fixtures partagées
 from tamtam import ai, media as media_mod
-from tamtam.video import clips, director, render, runner, scenario as sc
+from tamtam.video import clips, director, music as mu, render, runner, scenario as sc
 from tamtam.video.scenario import Scenario, Scene
 
 db = pytest.mark.skipif(not URL.rsplit("/", 1)[-1].endswith("_test"), reason="TEST_DATABASE_URL non défini")
@@ -253,6 +253,164 @@ def test_api_and_render(client, project, files, tmp_path, monkeypatch):  # noqa:
     cookies = dict(client.cookies)
     client.cookies.clear()
     assert client.get(url).status_code == 401 and client.get("/api/v1/videos/status").status_code == 401
+    client.cookies.update(cookies)
+
+
+# --- 1.13 : musiques
+
+def tone(path, freq, seconds, *codec):
+    ff("-f", "lavfi", "-i", f"sine=f={freq}:d={seconds}", *codec, path)
+    return path
+
+
+def band(path, start, length, freq):
+    """Volume maximal (dB) autour d'une fréquence."""
+    r = subprocess.run(["ffmpeg", "-ss", str(start), "-t", str(length), "-i", path, "-af",
+                        f"bandpass=f={freq}:w=60:t=h,bandpass=f={freq}:w=60:t=h,volumedetect", "-vn", "-f", "null", "-"],
+                       capture_output=True, text=True).stderr
+    return float(re.search(r"max_volume: (-?[\d.]+|-inf)", r).group(1))
+
+
+@tools
+def test_music_convert(tmp_path):
+    for ext, codec in (("mp3", ()), ("wav", ()), ("flac", ()), ("ogg", ("-c:a", "libvorbis")), ("m4a", ()), ("aac", ())):
+        src = tone(tmp_path / f"a.{ext}", 1000, 6, "-metadata", "comment=secret", *codec)
+        d = mu.convert(src, tmp_path / "out.m4a")
+        assert abs(d - 6) < 0.3, ext
+        assert clips._run(["ffprobe", "-v", "error", *clips.SAFE, "-show_entries", "format_tags=comment", "-of",
+                           "csv=p=0", str(tmp_path / "out.m4a")], 30).strip() == b""
+    bad = tmp_path / "bad.mp3"
+    for data in (b"#EXTM3U\nfile:///etc/passwd\n", b"ID3" + b"\0" * 200, b""):
+        bad.write_bytes(data)
+        with pytest.raises(clips.ClipError):
+            mu.convert(bad, tmp_path / "x.m4a")
+    with pytest.raises(clips.ClipError):
+        mu.convert(tone(tmp_path / "court.wav", 500, 2), tmp_path / "x.m4a")
+    assert not (tmp_path / "x.m4a").exists()
+
+
+def test_music_choice():
+    tracks = [{"id": 1, "mood": "detendu"}, {"id": 2, "mood": "energique"}, {"id": 3, "mood": "retro"}]
+    assert [mu.pick("neon", tracks, n)["id"] for n in range(3)] == [2, 3, 2]
+    assert mu.pick("punch", tracks[:1], 0)["id"] == 1 and mu.pick("punch", [], 0) is None
+    assert mu.volume_filter(0.5, []) == "volume=0.500"
+    f = mu.volume_filter(0.5, [(5, 6), (1, 2), (2.2, 3)])       # passages proches réunis
+    assert f.count("clip(") == 2 and "(t-1.000)" in f and "(3.000-t)" in f
+
+
+@tools
+def test_music_mix(files, tmp_path):
+    """Musique (1000 Hz) en boucle, baissée pendant le jeu (440 Hz), coupée en douceur à la fin."""
+    mu.convert(tone(tmp_path / "m.wav", 1000, 5), tmp_path / "m.m4a")
+    Image.new("RGB", (64, 64)).save(tmp_path / "f.jpg")
+    s = Scenario(scenes=[Scene(type="texte", text="a", duration=3),
+                         Scene(type="plein", media="m1", start=3, duration=2, sound=True),
+                         Scene(type="fin", duration=5)])
+    media = {"m1": {**VID, "duration": 6, "file": "jeu.mp4"}}
+    out = tmp_path / "v.mp4"
+    cmd = render.ffmpeg_cmd(s, media, files, out, {"path": str(tmp_path / "m.m4a"), "volume": 70, "start": 1.5})
+    subprocess.run(cmd, input=(tmp_path / "f.jpg").read_bytes() * 300, check=True)
+    assert abs(clips.probe(out)["duration"] - 10) < 0.1
+    alone, under, looped = band(out, 1, 1, 1000), band(out, 3.5, 1, 1000), band(out, 6, 2, 1000)
+    assert alone > -30 and abs(looped - alone) < 3                     # encore là après la fin du morceau
+    assert 8 < alone - under < 13                                       # environ -10 dB pendant le jeu
+    assert band(out, 3.5, 1, 440) > band(out, 1, 1, 440) + 20           # on entend le jeu
+    assert volume(out, 9.9, 0.1) < alone - 10                           # fin en douceur
+
+
+@db
+@tools
+def test_music_api(client, project, files, tmp_path, monkeypatch):  # noqa: F811
+    pid, app = project["id"], client.app_ref
+    if runner.unavailable():
+        pytest.skip(runner.unavailable())
+    data = tone(tmp_path / "m.mp3", 1000, 8).read_bytes()
+    form = {"title": " Nuit ", "license": "by", "mood": "energique", "author": "Ada", "rights": "true",
+            "source_url": "https://exemple.test/nuit"}
+
+    def add(code=201, content=data, **kw):
+        return ok(client.post("/api/v1/music", data={**form, **kw}, files={"file": ("m.mp3", content)}), code)
+
+    for bad in ({"rights": "false"}, {"license": "nc"}, {"mood": "x"}, {"author": ""}, {"source_url": ""},
+                {"source_url": "javascript:alert(1)"}, {"title": " "}, {"content": b"pas du son"}):
+        add(422, **bad)
+    root = Path(app.state.settings.data_dir) / "music"
+    assert not list(root.glob("*")) and ok(client.get("/api/v1/music"))["tracks"] == []
+    t = add()
+    assert t["title"] == "Nuit" and t["can_edit"] and abs(t["duration_s"] - 8) < 0.3 and "token" not in t
+    r = client.get(t["url"], headers={"Range": "bytes=0-9"})
+    assert r.status_code == 206 and r.headers["content-type"] == "audio/mp4"
+    own = add(license="own", source_url="", author="", title="Maison", mood="detendu")
+    assert own["credit"] == "" and "Ada" in t["credit"] and "exemple.test" in t["credit"]
+    assert ok(client.patch(f"/api/v1/music/{t['id']}", json={"mood": "retro", "license": "cc0"}))["license"] == "by"
+    assert client.patch(f"/api/v1/music/{t['id']}", json={"mood": "x"}).status_code == 422
+
+    # Scénarios types : musique choisie ; l'appli Android ne l'efface pas quand elle modifie le scénario.
+    m = upload(client, pid, "jeu.mp4", (files / "jeu.mp4").read_bytes())
+    url = f"/api/v1/projects/{pid}/videos"
+    body = {"mode": "types", "media_ids": [m["id"]]}
+    vids = ok(client.post(url, json=body), 201)["videos"]
+    assert vids[0]["music"]["id"] == t["id"] and vids[2]["music"]["id"] == own["id"] and vids[1]["music"]
+    assert all(v["music"] is None for v in ok(client.post(url, json={**body, "music": False}), 201)["videos"])
+    v = vids[0]
+    v = ok(client.put(f"/api/v1/videos/{v['id']}/music", json={"music_id": t["id"], "volume": 35, "start": 99}))
+    assert v["music"]["volume"] == 35 and v["music"]["start"] < 8 and v["music"]["license"] == "by"
+    assert "Ada" in v["credit"] and any("Ada" in n for n in v["notes"])
+    v = ok(client.put(f"/api/v1/videos/{v['id']}", json=v["scenario"]))
+    assert v["music"]["id"] == t["id"] and sum("Ada" in n for n in v["notes"]) == 1
+    assert client.put(f"/api/v1/videos/{v['id']}/music", json={"music_id": 999999}).status_code == 422
+    assert client.put(f"/api/v1/videos/{v['id']}/music", json={"volume": 500}).status_code == 422
+
+    # Claude choisit dans la liste ; un identifiant inconnu est ignoré.
+    ok(client.patch(f"/api/v1/projects/{pid}", json={"description": "Un jeu."}))
+    scene = Scene(type="plein", media=f"m{m['id']}", duration=3).model_dump()
+    base = {"title": "A", "style": "neon", "scenes": [scene, {**scene, "type": "fin"}]}
+    calls = []
+
+    async def fake(_client, model, req):
+        calls.append(req)
+        reply = {"videos": [{**base, "music": f"t{own['id']}"}, {**base, "music": "t999999"}, base], "note": ""}
+        return SimpleNamespace(stop_reason="end_turn", model=model, usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+                               content=[SimpleNamespace(type="text", text=json.dumps(reply))])
+
+    monkeypatch.setattr(ai, "_call", fake)
+    ok(client.put("/api/v1/admin/ai", json={"model": "claude-opus-5-5", "daily_limit": 50, "api_key": "sk-ant-test"}))
+    try:
+        made = ok(client.post(url, json={**body, "mode": "claude"}), 201)["videos"]
+    finally:
+        ok(client.put("/api/v1/admin/ai", json={"model": "claude-opus-5-5", "daily_limit": 50, "api_key": ""}))
+    assert [(x["music"] or {}).get("id") for x in made] == [own["id"], None, None]
+    sent = calls[0]["messages"][0]["content"][-1]["text"]
+    assert '"titre": "Nuit"' in sent and '"ambiance": "Rétro"' in sent and "exemple.test" not in sent
+    enum = calls[0]["output_config"]["format"]["schema"]["properties"]["videos"]["items"]["properties"]["music"]["enum"]
+    assert set(enum) == {"", f"t{t['id']}", f"t{own['id']}"}
+
+    # Rendu : le bon fichier est transmis ; morceau protégé pendant la file, puis message clair s'il a disparu.
+    seen = []
+
+    async def job(request, *_a):
+        seen.append(request["music"])
+        raise runner.JobError("arrêt du test")
+
+    async def work():
+        await runner.render_one(app, await runner.claim(app.state.pool))
+
+    monkeypatch.setattr(runner, "run_job", job)
+    ok(client.post(f"/api/v1/videos/{v['id']}/render"), 202)
+    assert client.delete(f"/api/v1/music/{t['id']}").status_code == 409
+    assert client.put(f"/api/v1/videos/{v['id']}/music", json={}).status_code == 409
+    client.portal.call(work)
+    assert seen[0]["volume"] == 35 and Path(seen[0]["path"]).is_file() and Path(seen[0]["path"]).parent == root
+    ok(client.delete(f"/api/v1/music/{t['id']}"))
+    assert client.get(t["url"]).status_code == 404 and len(list(root.glob("*"))) == 1
+    v = next(x for x in ok(client.get(url)) if x["id"] == v["id"])
+    assert v["music"]["title"] == "Nuit" and "Ada" in v["credit"]        # la trace de la licence reste
+    assert "n'existe plus" in client.post(f"/api/v1/videos/{v['id']}/render").json()["detail"]
+    assert ok(client.put(f"/api/v1/videos/{v['id']}/music", json={}))["music"] is None
+    ok(client.delete(f"/api/v1/music/{own['id']}"))
+    cookies = dict(client.cookies)
+    client.cookies.clear()
+    assert client.get("/api/v1/music").status_code == 401 and client.get(own["url"]).status_code == 401
     client.cookies.update(cookies)
 
 

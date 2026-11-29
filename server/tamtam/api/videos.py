@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from .. import ai, log, media as media_mod
-from ..video import clips, director, runner, scenario as sc
+from ..video import clips, director, music as music_mod, runner, scenario as sc
 from ..video.scenario import Scenario, ScenarioError
 from .ai import _settings, _used_today
 from .common import current_user, fetchall, fetchone, get_conn, project_or_404
@@ -19,11 +19,16 @@ _log = log.get("api.videos")
 MAX_MEDIA = 12
 MAX_QUEUED = 5
 ACTIVE = ("queued", "rendering")
-COLS = "id, project_id, scenario, media, logo_id, source, notes, status, progress, error, result_id, created_at"
+MAX_SONGS = 60      # morceaux présentés à Claude
+COLS = "id, project_id, scenario, media, logo_id, source, notes, status, progress, error, result_id, created_at, music"
 
 
 def video_out(v: dict, result: dict | None = None) -> dict:
-    return {**{k: v[k] for k in COLS.split(", ")}, "total": sc.total(Scenario(**v["scenario"])),
+    credit = music_mod.credit(v["music"])
+    out = {k: v[k] for k in COLS.split(", ")}
+    if credit:      # dans les remarques aussi : l'appli Android les affiche, mais ne connaît pas `credit`
+        out["notes"] = [*v["notes"], f"À ajouter au texte du post : {credit}"]
+    return {**out, "credit": credit, "total": sc.total(Scenario(**v["scenario"])),
             "result": media_out(result) if result else None}
 
 
@@ -73,6 +78,7 @@ class ScenariosIn(BaseModel):
     cta: str = Field(default="Téléchargez l'appli", max_length=60)
     duration: int = Field(default=15, ge=8, le=45)
     instructions: str = Field(default="", max_length=2000)
+    music: bool = True      # choisir une musique dans la bibliothèque pour chaque scénario
 
 
 def _describe(rows: list[dict], data_dir: str) -> dict[str, dict]:
@@ -113,6 +119,11 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
     if real and await _used_today(conn) >= s["daily_limit"]:
         raise HTTPException(429, f"limite de {s['daily_limit']} rédactions par jour atteinte (réglable dans "
                                  "Administration)")
+    tracks = {}
+    if body.music:
+        tracks = {f"t{t['id']}": t for t in await fetchall(
+            conn, "SELECT id, title, author, license, source_url, mood, description, duration_s FROM music "
+                  "ORDER BY created_at DESC, id DESC LIMIT %s", (MAX_SONGS,))}
     await conn.commit()      # pas de transaction ouverte pendant la lecture des vidéos et l'appel à Claude
     brief = {"name": project["name"], "description": project["description"], "cta": body.cta.strip(),
              "duration": body.duration, "instructions": body.instructions}
@@ -124,14 +135,15 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
             source = "Claude"
             shown = {k: {**m, "path": media_mod.path_for(data_dir, found[m["media_id"]]["token"],
                                                          found[m["media_id"]]["ext"])} for k, m in media.items()}
-            content = await asyncio.to_thread(director.build_content, brief, shown)
+            content = await asyncio.to_thread(director.build_content, brief, shown,
+                                              list(tracks.values()))
     except (clips.ClipError, OSError) as exc:
         raise HTTPException(422, str(exc) if isinstance(exc, clips.ClipError) else
                             "un des médias choisis est illisible") from exc
     if real:
         try:
             scenarios, note, used = await director.direct(state.vault.open(s["api_key_enc"]), s["model"],
-                                                          list(media), content)
+                                                          list(media), content, list(tracks))
         except ai.AIError as exc:
             await conn.execute("INSERT INTO ai_calls(user_id, project_id, model, ok) VALUES (%s,%s,%s,false)",
                                (user["id"], project_id, s["model"]))
@@ -143,20 +155,24 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
         await conn.commit()
         _log.info("scénarios vidéo par Claude : projet %s, %s+%s jetons", project_id, used["input"], used["output"])
     else:
-        scenarios = sc.offline(brief, media)
+        songs = list(tracks.values())
+        scenarios = []
+        for n, x in enumerate(sc.offline(brief, media)):
+            song = music_mod.pick(x.style, songs, n)
+            scenarios.append((x, f"t{song['id']}" if song else ""))
         if body.mode == "claude":
             source, note = "simulation", "Mode simulation : scénarios types, Claude n'a pas été appelé."
     out, rejected = [], 0
-    for x in scenarios:
+    for x, song in scenarios:
         try:
             x, notes = sc.clean(x, media)
         except ScenarioError:
             rejected += 1
             continue
-        v = await fetchone(conn, "INSERT INTO videos(project_id, scenario, media, logo_id, source, notes, created_by) "
-                                 f"VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING {COLS}",
+        v = await fetchone(conn, "INSERT INTO videos(project_id, scenario, media, logo_id, source, notes, created_by, "
+                                 f"music) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {COLS}",
                            (project_id, Jsonb(x.model_dump()), Jsonb(media), body.logo_id, source, Jsonb(notes),
-                            user["id"]))
+                            user["id"], Jsonb(music_mod.choice(tracks[song])) if song in tracks else None))
         out.append(video_out(v))
     await conn.commit()
     if not out:
@@ -182,6 +198,30 @@ async def update_video(video_id: int, body: Scenario, user=Depends(current_user)
     return out
 
 
+class VideoMusicIn(BaseModel):
+    music_id: int | None = None                      # None : pas de musique
+    volume: int = Field(default=music_mod.VOLUME, ge=5, le=100)
+    start: float = Field(default=0, ge=0, le=music_mod.MAX_S, allow_inf_nan=False)
+
+
+@router.put("/videos/{video_id}/music")
+async def set_music(video_id: int, body: VideoMusicIn, user=Depends(current_user), conn=Depends(get_conn)):
+    v = await _video(conn, video_id)
+    if v["status"] in ACTIVE:
+        raise HTTPException(409, "cette vidéo est en cours de fabrication")
+    music = None
+    if body.music_id:
+        t = await fetchone(conn, "SELECT * FROM music WHERE id=%s", (body.music_id,))
+        if not t:
+            raise HTTPException(422, "ce morceau n'est plus dans la bibliothèque")
+        music = Jsonb(music_mod.choice(t, body.volume, body.start))
+    v = await fetchone(conn, f"UPDATE videos SET music=%s, status='draft', error='' WHERE id=%s RETURNING {COLS}",
+                       (music, video_id))
+    out = await _out(conn, v)
+    await conn.commit()
+    return out
+
+
 @router.post("/videos/{video_id}/render", status_code=202)
 async def start_render(video_id: int, user=Depends(current_user), conn=Depends(get_conn)):
     if reason := runner.unavailable():
@@ -189,6 +229,9 @@ async def start_render(video_id: int, user=Depends(current_user), conn=Depends(g
     v = await _video(conn, video_id)
     if v["status"] in ACTIVE:
         raise HTTPException(409, "cette vidéo est déjà en cours de fabrication")
+    # Verrou : le morceau ne peut pas être supprimé pendant la mise en file.
+    if v["music"] and not await fetchone(conn, "SELECT 1 FROM music WHERE id=%s FOR SHARE", (v["music"]["id"],)):
+        raise HTTPException(422, "le morceau choisi n'existe plus : choisissez-en un autre, ou aucun")
     n = await fetchone(conn, "SELECT count(*)::int AS n FROM videos WHERE status='queued'")
     if n["n"] >= MAX_QUEUED:
         raise HTTPException(429, f"{MAX_QUEUED} vidéos attendent déjà : réessayez quand l'une d'elles sera prête")

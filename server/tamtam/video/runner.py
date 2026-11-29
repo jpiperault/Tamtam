@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .. import log, media as media_mod
-from . import clips
+from . import clips, music as music_mod
 
 _log = log.get("video")
 TICK_S = 3
@@ -140,6 +140,14 @@ async def render_one(app, v: dict) -> None:
             cur = await conn.execute("SELECT id, token, ext FROM media WHERE project_id=%s AND id = ANY(%s)",
                                      (v["project_id"], [m["media_id"] for m in v["media"].values()]))
             files = {r["id"]: r["token"] + r["ext"] for r in await cur.fetchall()}
+            music = v["music"]
+            if music:
+                cur = await conn.execute("SELECT token FROM music WHERE id=%s", (music["id"],))
+                track = await cur.fetchone()
+                path = music_mod.path_for(data_dir, track["token"]) if track else None
+                if not path or not path.is_file():
+                    raise JobError("le morceau choisi n'existe plus : choisissez-en un autre, ou aucun")
+                music = {"path": str(path), "volume": music["volume"], "start": music["start"]}
         if not p:
             return
         media = {k: {**m, "file": files[m["media_id"]]} for k, m in v["media"].items() if m["media_id"] in files}
@@ -152,7 +160,8 @@ async def render_one(app, v: dict) -> None:
                 await conn.commit()
 
         await run_job({"project": project, "scenario": v["scenario"], "media": media,
-                       "folder": str(media_mod.media_dir(data_dir)), "out": str(out)}, work, progress)
+                       "folder": str(media_mod.media_dir(data_dir)), "out": str(out),
+                       "music": music}, work, progress)
         info = await asyncio.to_thread(media_mod.store, out, data_dir)
     except (JobError, media_mod.MediaError) as exc:
         error = str(exc)

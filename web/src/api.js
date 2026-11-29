@@ -51,8 +51,9 @@ export const api = {
   put: (p, b) => request("PUT", p, b),
   patch: (p, b) => request("PATCH", p, b),
   del: (p) => request("DELETE", p),
-  upload: (p, file) => {
+  upload: (p, file, fields = {}) => {
     const fd = new FormData();
+    Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
     fd.append("file", file);
     return request("POST", p, fd, true);
   },

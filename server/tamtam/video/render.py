@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import clips
+from . import clips, music as music_mod
 from .clips import FPS, SAFE
 from .scenario import TAIL, Scenario, total
 
@@ -51,11 +51,13 @@ def build_spec(project: dict, scenario: Scenario, media: dict[str, dict], folder
             "logo": f"/media/{logo}" if logo else "", "scenes": scenes}
 
 
-def ffmpeg_cmd(scenario: Scenario, media: dict[str, dict], folder: Path, out: Path) -> list[str]:
+def ffmpeg_cmd(scenario: Scenario, media: dict[str, dict], folder: Path, out: Path,
+               music: dict | None = None) -> list[str]:
     t = total(scenario)
     cmd = ["ffmpeg", "-v", "error", "-y", "-filter_complex_threads", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(FPS), "-i", "pipe:0",
            "-f", "lavfi", "-t", f"{t:.3f}", "-i", "anullsrc=r=44100:cl=stereo"]
     filters, labels, at, n = [], ["[1:a]"], 0.0, 2
+    loud: list[tuple[float, float]] = []      # passages où l'on entend le jeu
     for sc in scenario.scenes:
         m = media.get(sc.media)
         if sc.sound and m and m["has_audio"]:
@@ -65,8 +67,18 @@ def ffmpeg_cmd(scenario: Scenario, media: dict[str, dict], folder: Path, out: Pa
             filters.append(f"[{n}:a]afade=t=in:d={fade:.3f},afade=t=out:st={length - fade:.3f}:d={fade:.3f},"
                            f"adelay={round(at * 1000)}:all=1[a{n}]")
             labels.append(f"[a{n}]")
+            loud.append((at, at + length))
             n += 1
         at += sc.duration
+    if music:
+        start = music["start"]
+        # Reprise en boucle si le morceau est plus court que la vidéo ; début et fin en douceur.
+        cmd += ["-stream_loop", "-1", "-t", f"{start + t:.3f}", *SAFE, "-i", music["path"]]
+        fade = min(1.5, t / 4)
+        filters.append(f"[{n}:a]atrim=start={start:.3f},asetpts=PTS-STARTPTS,"
+                       f"{music_mod.volume_filter(music['volume'] / 100, loud)},"
+                       f"afade=t=in:d=0.3,afade=t=out:st={t - fade:.3f}:d={fade:.3f}[a{n}]")
+        labels.append(f"[a{n}]")
     # La piste silencieuse garantit une piste son de la bonne durée (certains réseaux refusent une vidéo sans son).
     filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.95[aout]")
     filters.append("[0:v]scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p[vout]")
@@ -77,7 +89,7 @@ def ffmpeg_cmd(scenario: Scenario, media: dict[str, dict], folder: Path, out: Pa
 
 
 async def render(project: dict, scenario: Scenario, media: dict[str, dict], folder: Path, out: Path,
-                 progress=lambda p: None) -> None:
+                 progress=lambda p: None, music: dict | None = None) -> None:
     from playwright.async_api import async_playwright
 
     tmp_out = out.with_suffix(".part")
@@ -107,7 +119,7 @@ async def render(project: dict, scenario: Scenario, media: dict[str, dict], fold
                         await page.goto("http://render.local/scene/index.html")
                         await page.evaluate("s => window.init(s)", spec)
                         proc = await asyncio.create_subprocess_exec(
-                            *ffmpeg_cmd(scenario, media, folder, tmp_out), stdin=asyncio.subprocess.PIPE,
+                            *ffmpeg_cmd(scenario, media, folder, tmp_out, music), stdin=asyncio.subprocess.PIPE,
                             stdout=asyncio.subprocess.DEVNULL, stderr=log)
                         count = round(total(scenario) * FPS)
                         for i in range(count):

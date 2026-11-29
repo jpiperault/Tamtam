@@ -487,6 +487,22 @@ export default function Composer({ editId, copyId, recycleId, date }) {
       return isEmpty(v) ? { ...next, baseline: sourceText(origin) } : next;
     });
   });
+  // Musique CC BY : l'auteur doit être cité dans chaque texte publié avec la vidéo, dans toutes les langues qui l'utilisent.
+  const addCredit = (credit) => {
+    const add = (t) => (t.includes(credit) ? t : `${t.trimEnd()}${t.trim() ? "\n\n" : ""}${credit}`);
+    setVersions((list) => {
+      const origin = originOf(list);
+      const next = list.map((v) => {
+        const uses = v.key === cur.key || (cur.key === origin.key && v.media === null);
+        if (v.locked || !uses || (v.key !== cur.key && isEmpty(v))) return v;
+        return { ...v, body: add(v.body), overrides: Object.fromEntries(Object.entries(v.overrides).map(([k, t]) => [k, add(t)])) };
+      });
+      // Ce crédit ne rend pas les traductions « à revoir » : elles l'ont reçu aussi, ou n'utilisent pas cette vidéo.
+      const baseline = sourceText(originOf(next));
+      return next.map((v, i) => (v.key === origin.key || isEmpty(list[i]) || isStale(list[i], origin) ? v : { ...v, baseline }));
+    });
+    toast("Crédit de la musique ajouté au texte : gardez-le, la licence l'exige. Vérifiez la longueur pour chaque réseau.");
+  };
   const resetOverride = () => setOverrides((o) => {
     const n = { ...o };
     delete n[tab];
@@ -849,7 +865,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
       {visual && <VisualDialog project={project} images={media.filter((m) => m.kind === "image")} onClose={() => setVisual(false)}
         onCreated={(m) => { setMedia((c) => [...c, m]); setVisual(false); }} />}
       {video && <VideoDialog project={project} media={media} onClose={closeVideo}
-        onUse={(m) => { setMedia((c) => (c.some((x) => x.id === m.id) ? c : [...c, m])); setVideo(false); }} />}
+        onUse={(m, credit) => { setMedia((c) => (c.some((x) => x.id === m.id) ? c : [...c, m])); if (credit) addCredit(credit); setVideo(false); }} />}
     </>
   );
 }

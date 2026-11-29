@@ -1,6 +1,6 @@
 """Claude écrit les scénarios des vidéos promo : il regarde les captures et des images extraites des vidéos.
 
-Il n'entend pas le son et ne voit pas les vidéos entières. Sa réponse est une liste de scènes (des données, jamais du
+Il n'entend ni le son ni les musiques et ne voit pas les vidéos entières. Sa réponse est une liste de scènes (des données, jamais du
 code), contrôlée ensuite par scenario.clean.
 """
 from __future__ import annotations
@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from .. import ai
 from . import clips
+from .music import MOODS
 from .scenario import SCENES, STYLES, Scenario
 
 MAX_IMAGES = 30          # captures + images extraites des vidéos, par demande
@@ -58,12 +59,13 @@ conversation) ou un contenu réservé aux adultes, ne l'utilise pas et signale-l
 - Champs sans objet : chaîne vide, 0 pour start et start2, 0.5 pour focus_x et focus_y, 1 pour zoom, « auto » pour \
 fit, « bas » pour place, false pour sound.
 - Écris dans la langue de la présentation, sauf consigne contraire.
+- music : l'identifiant du morceau de la liste <musiques> qui va le mieux avec l'angle et le rythme, d'après son ambiance et sa description (tu ne l'entends pas). Varie les morceaux entre les scénarios si plusieurs conviennent. Chaîne vide si la liste est vide ou si l'utilisateur ne veut pas de musique. Le volume baisse tout seul quand on entend le jeu : garde quand même le son du jeu (sound) seulement là où il est utile.
 
 title : le nom de l'angle, en 3 à 6 mots (pour l'utilisateur, jamais affiché dans la vidéo).
 note : une ou deux phrases si quelque chose mérite l'attention de l'utilisateur ou si un média manque ; sinon vide."""
 
 
-def schema(ids: list[str]) -> dict:
+def schema(ids: list[str], music: list[str] | None = None) -> dict:
     text, num, mid = {"type": "string"}, {"type": "number"}, {"type": "string", "enum": ["", *ids]}
     scene = ai._obj({"type": {"type": "string", "enum": list(SCENES)}, "duration": num, "text": text, "sub": text,
                   "media": mid, "media2": mid, "start": num, "start2": num,
@@ -71,6 +73,7 @@ def schema(ids: list[str]) -> dict:
                   "place": {"type": "string", "enum": ["bas", "haut"]},
                   "focus_x": num, "focus_y": num, "zoom": num, "sound": {"type": "boolean"}})
     video = ai._obj({"title": text, "style": {"type": "string", "enum": list(STYLES)},
+                  "music": {"type": "string", "enum": ["", *(music or [])]},
                   "scenes": {"type": "array", "items": scene}})
     return ai._obj({"videos": {"type": "array", "items": video}, "note": text})
 
@@ -89,7 +92,7 @@ def _block(path: Path) -> dict:
         return ai._image_block(im)
 
 
-def build_content(project: dict, media: dict[str, dict]) -> list[dict]:
+def build_content(project: dict, media: dict[str, dict], tracks: list[dict] | None = None) -> list[dict]:
     """Bloquant (ffmpeg) : à lancer dans un fil séparé. media : identifiant → caractéristiques et `path`."""
     blocks: list[dict] = []
     videos = sum(m["kind"] == "video" for m in media.values())
@@ -108,14 +111,17 @@ def build_content(project: dict, media: dict[str, dict]) -> list[dict]:
                     blocks += [{"type": "text", "text": f"{mid} à {t:g} s"}, _block(out)]
     info = {"nom": project["name"], "presentation": project["description"], "appel_a_l_action": project["cta"],
             "duree_visee_s": project["duration"]}
-    blocks.append({"type": "text", "text":
+    songs = [{"id": f"t{t['id']}", "titre": t["title"], "ambiance": MOODS[t["mood"]], "description": t["description"],
+              "duree_s": round(t["duration_s"])} for t in tracks or []]
+    blocks.append({"type": "text", "text": "<musiques>\n" + json.dumps(songs, ensure_ascii=False) + "\n</musiques>\n\n"
                    "<appli>\n" + json.dumps(info, ensure_ascii=False, indent=1) + "\n</appli>\n\n<consigne>\n"
                    + (project["instructions"].strip() or "(aucune)") + "\n</consigne>\n\n"
                    "Écris les 3 scénarios et renvoie le JSON demandé."})
     return blocks
 
 
-def parse(raw: str) -> tuple[list[Scenario], str]:
+def parse(raw: str) -> tuple[list[tuple[Scenario, str]], str]:
+    """Scénarios, chacun avec l'identifiant de sa musique (« t12 » ou vide), et remarque."""
     try:
         d = json.loads(raw)
         videos, note = d["videos"], str(d.get("note") or "")
@@ -124,7 +130,7 @@ def parse(raw: str) -> tuple[list[Scenario], str]:
     out = []
     for v in videos[:3]:
         try:
-            out.append(Scenario.model_validate(v))
+            out.append((Scenario.model_validate(v), str(v.get("music") or "")))
         except ValidationError:
             continue      # un scénario mal formé n'empêche pas de garder les autres
     if not out:
@@ -132,13 +138,14 @@ def parse(raw: str) -> tuple[list[Scenario], str]:
     return out, note.strip()[:500]
 
 
-async def direct(api_key: str, model: str, ids: list[str], content: list[dict]) -> tuple[list[Scenario], str, dict]:
-    """(scénarios, remarque, consommation de jetons)."""
+async def direct(api_key: str, model: str, ids: list[str], content: list[dict],
+                 music: list[str] | None = None) -> tuple[list[tuple[Scenario, str]], str, dict]:
+    """(scénarios avec leur musique, remarque, consommation de jetons)."""
     system = SYSTEM.format(scenes="\n".join(f"- {k} : {v}" for k, v in SCENES.items()),
                            styles=" ; ".join(f"{k} ({v})" for k, v in STYLES.items()))
     msg = await ai._call(ai.get_client(api_key), model, dict(
         max_tokens=16000, system=system, messages=[{"role": "user", "content": content}],
-        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema(ids)}}))
+        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema(ids, music)}}))
     if msg.stop_reason == "refusal":
         raise ai.AIError("Claude a refusé cette demande : revoyez la présentation du projet ou les médias")
     if msg.stop_reason == "max_tokens":

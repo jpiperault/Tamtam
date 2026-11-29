@@ -169,11 +169,44 @@ Reels ou Shorts à partir de vos captures et de vos vidéos.
 
 Bon à savoir :
 
-- Le son vient seulement de vos vidéos, scène par scène. Tamtam n'ajoute ni musique ni voix.
+- Le son vient de vos vidéos, scène par scène (case « Garder le son de l'extrait »), et de la musique choisie
+  (voir ci-dessous). Tamtam n'ajoute pas de voix.
 - Un logo transparent apparaît sur fond blanc, car Tamtam garde les images en JPEG.
 - Vérifiez toujours qu'aucun texte ne cache le jeu et que rien de personnel n'apparaît à l'écran.
 - « Refaire la vidéo » garde l'ancienne dans la médiathèque, car un post peut l'utiliser.
 - Si la fenêtre indique que la RAM est insuffisante, un administrateur doit l'augmenter dans Hangar (voir DEPLOY.md).
+
+### Ajouter de la musique à une vidéo
+
+Tamtam n'est fourni avec aucun morceau : vous ajoutez les vôtres une fois, et ils servent pour tous les projets.
+
+1. Téléchargez quelques morceaux dans votre navigateur, depuis un site de musique libre. **Lisez la licence de chaque
+   morceau** : sur un même site, elle peut changer d'un morceau à l'autre.
+2. Dans **Créer une vidéo → Mes musiques**, envoyez le fichier (MP3, M4A, WAV, OGG ou FLAC, 30 Mo et 15 minutes au
+   plus). Indiquez son ambiance, sa licence et sa page. Une courte description aide Claude, qui n'entend pas les
+   morceaux.
+3. Demandez les scénarios. Claude choisit un morceau pour chacun d'après l'ambiance et la description. Les scénarios
+   types choisissent selon leur style. Décochez « Choisir une musique pour chaque scénario » pour ne pas en mettre.
+4. Sur chaque scénario, vous pouvez écouter, changer ou enlever le morceau, régler son volume et l'instant où il
+   commence. C'est enregistré tout de suite. Pour une vidéo déjà fabriquée, cliquez ensuite sur **Refaire la vidéo**.
+
+Tamtam met tous les morceaux à un volume proche, les reprend en boucle s'ils sont trop courts et les termine en
+douceur. Le volume baisse quand on entend le jeu.
+
+| Licence | Utilisable ? |
+|---|---|
+| CC0 / domaine public | Oui, sans citer l'auteur. La page du morceau est demandée, comme preuve. |
+| CC BY | Oui, **en citant l'auteur**. Sur le site, « Ajouter au post » met le crédit dans le texte : gardez-le. Ailleurs (appli Android, médiathèque), copiez-le depuis la remarque de la vidéo. |
+| Licence achetée | Oui, si elle couvre la promotion sur les réseaux sociaux. Gardez la facture. |
+| Ma création, ou accord de l'auteur | Oui. Gardez l'accord écrit. |
+| CC avec NC, ND ou SA | Non. |
+
+- « Libre de droits » n'est pas une licence : cherchez les conditions exactes.
+- Même avec une bonne licence, un réseau peut signaler la musique par erreur. Gardez la page ou la facture pour
+  contester. Tamtam garde le titre, l'auteur, la licence et la page avec le scénario de la vidéo, même si vous
+  supprimez ensuite le morceau. Si vous supprimez le scénario, cette trace disparaît aussi.
+- TikTok a ses propres règles pour la musique des contenus promotionnels : vérifiez-les avant de publier.
+- N'utilisez pas une chanson connue sans autorisation, même un court extrait.
 
 ### Rédiger avec Claude
 
