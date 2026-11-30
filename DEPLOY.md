@@ -92,6 +92,13 @@ Pendant un rendu de 45 s, les images temporaires (`/tmp`) ont pris environ 180 M
 libre, car de vraies images peuvent peser plus. Les vidéos finies vont dans
 `/data/media`.
 
+### Musique composée par Claude
+
+Rien à configurer de plus : Tamtam utilise la clé API Claude déjà saisie. NumPy est ajouté à l'image. Il faut au moins
+1 000 Mo de RAM (2 048 conseillés avec les vidéos). Mesuré en local : 7 à 18 secondes de calcul par morceau (1 CPU) et
+370 Mo au plus. Un morceau n'est jamais joué pendant la fabrication d'une vidéo : le second attend la fin du premier.
+Claude reçoit la demande, l'ambiance et les titres des morceaux déjà composés, pour varier.
+
 ### Pages légales et alertes
 
 - Pages publiques sans connexion : `/confidentialite`, `/conditions`, `/privacy`, `/terms` (à déclarer dans les

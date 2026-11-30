@@ -178,7 +178,8 @@ Bon à savoir :
 
 ### Ajouter de la musique à une vidéo
 
-Tamtam n'est fourni avec aucun morceau : vous ajoutez les vôtres une fois, et ils servent pour tous les projets.
+Tamtam n'est fourni avec aucun morceau. Vous ajoutez les vôtres, ou vous demandez à Claude d'en composer (voir plus
+bas). Ils servent ensuite pour tous les projets.
 
 1. Téléchargez quelques morceaux dans votre navigateur, depuis un site de musique libre. **Lisez la licence de chaque
    morceau** : sur un même site, elle peut changer d'un morceau à l'autre.
@@ -199,6 +200,7 @@ douceur. Le volume baisse quand on entend le jeu.
 | CC BY | Oui, **en citant l'auteur**. Sur le site, « Ajouter au post » met le crédit dans le texte : gardez-le. Ailleurs (appli Android, médiathèque), copiez-le depuis la remarque de la vidéo. |
 | Licence achetée | Oui, si elle couvre la promotion sur les réseaux sociaux. Gardez la facture. |
 | Ma création, ou accord de l'auteur | Oui. Gardez l'accord écrit. |
+| Composé par Claude | Oui, dans les limites expliquées ci-dessous. Cette mention est mise par Tamtam. |
 | CC avec NC, ND ou SA | Non. |
 
 - « Libre de droits » n'est pas une licence : cherchez les conditions exactes.
@@ -207,6 +209,27 @@ douceur. Le volume baisse quand on entend le jeu.
   supprimez ensuite le morceau. Si vous supprimez le scénario, cette trace disparaît aussi.
 - TikTok a ses propres règles pour la musique des contenus promotionnels : vérifiez-les avant de publier.
 - N'utilisez pas une chanson connue sans autorisation, même un court extrait.
+
+### Faire composer une musique par Claude
+
+1. Dans **Créer une vidéo → Mes musiques → Composer avec Claude**, décrivez la musique : rythme, humeur, usage
+   (« rapide et joyeuse, pour un jeu de cartes entre amis »). Vous pouvez aussi choisir une ambiance.
+2. Cliquez sur **Composer 3 morceaux**. Cela prend quelques minutes ; vous pouvez fermer la fenêtre. Une demande
+   réussie compte comme une rédaction. Une seule composition se fait à la fois.
+3. Écoutez les propositions en entier. **Garder** ajoute un morceau à la bibliothèque commune, avec le titre que vous
+   voulez. Les propositions ne sont visibles que par vous. Au-delà de 12, les plus anciennes sont supprimées.
+
+Comment ça marche : Claude écrit une partition (accords, mélodie, tempo, choix des instruments), comme sur une feuille
+de musique. Le synthétiseur de Tamtam la joue, avec des sons entièrement calculés : aucun son enregistré n'est utilisé.
+Les morceaux durent environ 25 à 60 secondes.
+
+- **Claude n'entend pas le résultat.** C'est à vous de juger : certains morceaux seront moins réussis que d'autres.
+  Relancez en précisant ce qui ne va pas (« plus lent », « moins aigu »).
+- Les morceaux sont instrumentaux : ni voix, ni vraie guitare, ni vrai orchestre.
+- Décrivez une ambiance, pas une chanson, un artiste ou un jeu connu. Claude a pour consigne de ne rien imiter, mais
+  une ressemblance involontaire reste possible. Si un morceau vous rappelle une musique connue, ne l'utilisez pas.
+- Selon les pays, une musique faite avec une IA peut ne pas être protégée par le droit d'auteur : vous pouvez ne pas
+  avoir l'exclusivité. Vérifiez aussi si le réseau demande de signaler les contenus faits avec une IA.
 
 ### Rédiger avec Claude
 

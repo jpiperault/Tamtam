@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { Chip, Dialog, Icon, useRun } from "../ui.jsx";
 
@@ -19,7 +19,7 @@ function Track({ t, lib, onChange }) {
     <div className="card stack music-track" style={{ gap: 8 }} data-music={t.id}>
       <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
         <span style={{ minWidth: 0, overflowWrap: "anywhere" }}><b>{t.title}</b>{t.author && ` · ${t.author}`} <span className="small muted">{mmss(t.duration_s)}</span></span>
-        <span className="row" style={{ gap: 6 }}><Chip tone="info">{lib.moods[t.mood]}</Chip><Chip>{lib.licenses[t.license]}</Chip></span>
+        <span className="row" style={{ gap: 6 }}><Chip tone="info">{lib.moods[t.mood]}</Chip><Chip>{t.license_label}</Chip></span>
       </div>
       {t.description && !edit && <span className="small muted">{t.description}</span>}
       <audio controls preload="none" src={t.url} style={{ width: "100%" }} />
@@ -43,6 +43,87 @@ function Track({ t, lib, onChange }) {
   );
 }
 
+function Draft({ d, lib, onKept, onGone }) {
+  const run = useRun();
+  const [title, setTitle] = useState(d.title);
+  const [busy, setBusy] = useState(false);
+  const act = async (fn, msg, then) => {
+    setBusy(true);
+    const r = await run(fn, msg);
+    if (r) then(); else setBusy(false);
+  };
+  return (
+    <div className="card stack music-draft" style={{ gap: 8 }} data-draft={d.id}>
+      <div className="row" style={{ gap: 8 }}>
+        <input className="input" style={{ flex: "1 1 160px", minWidth: 0 }} aria-label="Titre de la proposition" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <Chip tone="info">{lib.moods[d.mood]}</Chip><span className="small muted">{mmss(d.duration_s)}</span>
+      </div>
+      {d.description && <span className="small muted">{d.description}</span>}
+      <audio controls preload="none" src={d.url} style={{ width: "100%" }} />
+      <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
+        <button type="button" className="btn small ghost draft-drop" disabled={busy} onClick={() => act(() => api.del(`/music/drafts/${d.id}`), "Proposition supprimée", onGone)}><Icon name="trash" size={14} />Supprimer</button>
+        <button type="button" className="btn small primary draft-keep" disabled={busy || !title.trim()} onClick={() => act(() => api.post(`/music/drafts/${d.id}/keep`, { title }), "Morceau ajouté à vos musiques", onKept)}>Garder</button>
+      </div>
+    </div>
+  );
+}
+
+// Composition par Claude. Elle continue sur le serveur si la fenêtre est fermée : on demande où elle en est.
+function Compose({ lib, onChange }) {
+  const run = useRun();
+  const [ai, setAi] = useState(null);
+  const [state, setState] = useState(null);
+  const [text, setText] = useState("");
+  const [mood, setMood] = useState("");
+  const [sending, setSending] = useState(false);
+  const alive = useRef(true);
+  const load = async () => {
+    try { const r = await api.get("/music/drafts"); if (alive.current) setState(r); } catch { /* nouvel essai au prochain passage */ }
+  };
+  useEffect(() => {
+    alive.current = true;
+    load();
+    api.get("/ai/status").then((r) => alive.current && setAi(r)).catch(() => {});
+    return () => { alive.current = false; };
+  }, []);
+  const running = !!state?.job.running;
+  useEffect(() => {
+    if (!running) return undefined;
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [running]);
+  const start = async () => {
+    setSending(true);
+    const job = await run(() => api.post("/music/compose", { request: text, mood }));
+    if (job) setState((s) => ({ drafts: [], max: 12, ...s, job }));
+    setSending(false);
+  };
+  const { job, drafts } = state || { job: {}, drafts: [] };
+  return (
+    <div className="card stack" style={{ background: "var(--sunk)", boxShadow: "none" }}>
+      <span className="label">Composer avec Claude</span>
+      <label className="field">La musique que vous voulez
+        <textarea id="compo-text" className="textarea" style={{ minHeight: 56 }} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="« rapide et joyeuse, pour un jeu de cartes entre amis »" /></label>
+      <label className="field">Ambiance
+        <select id="compo-mood" className="select" value={mood} onChange={(e) => setMood(e.target.value)}><option value="">Au choix de Claude</option>
+          {Object.entries(lib.moods).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      <span className="small muted">{ai && !ai.enabled ? "Claude n'est pas configuré (Administration). "
+        : "Claude écrit 3 morceaux instrumentaux, joués par le synthétiseur de Tamtam : ni voix, ni vrais instruments. Une demande compte comme une rédaction. "}
+        Claude n'entend pas le résultat : écoutez-le avant de le garder. Décrivez une ambiance, pas une chanson ni un artiste.</span>
+      <div className="row" style={{ justifyContent: "flex-end" }}>
+        <button type="button" id="compo-start" className="btn primary" disabled={!state || !ai?.enabled || running || sending || !text.trim()} onClick={start}><Icon name="sparkle" size={16} />{running ? "Composition…" : "Composer 3 morceaux"}</button></div>
+      {running && <div id="compo-busy" className="notice info small">{job.done ? `${job.done} morceau${job.done > 1 ? "x" : ""} prêt${job.done > 1 ? "s" : ""}, la suite arrive…` : "Claude compose, puis Tamtam joue les morceaux. Cela prend quelques minutes, plus si une vidéo est en cours de fabrication."} Vous pouvez fermer cette fenêtre.</div>}
+      {!running && job.error && <div className="notice warn small"><Icon name="alert" size={16} />{job.error}</div>}
+      {!running && job.note && <div className="notice info small">{job.note}</div>}
+      {drafts.length > 0 && <>
+        <span className="label">Propositions à écouter ({drafts.length})</span>
+        <span className="small muted">Visibles uniquement par vous. Gardez celles qui vous plaisent : tout le monde pourra alors s'en servir. Au-delà de {state.max}, les plus anciennes sont supprimées.</span>
+        {drafts.map((d) => <Draft key={d.id} d={d} lib={lib} onGone={load} onKept={() => { load(); onChange(); }} />)}
+      </>}
+    </div>
+  );
+}
+
 export function MusicDialog({ lib, onChange, onClose }) {
   const run = useRun();
   const [f, setF] = useState(EMPTY);
@@ -62,6 +143,7 @@ export function MusicDialog({ lib, onChange, onClose }) {
     <Dialog title="Musiques" onClose={onClose}>
       <div className="stack">
         <p className="small muted" style={{ margin: 0 }}>Ces morceaux servent pour les vidéos de tous les projets. Claude ne les entend pas : il choisit d'après l'ambiance et la description.</p>
+        <Compose lib={lib} onChange={onChange} />
         <div className="card stack" style={{ background: "var(--sunk)", boxShadow: "none" }}>
           <span className="label">Ajouter un morceau</span>
           <label className="field">Fichier (MP3, M4A, WAV, OGG ou FLAC, {lib.max_mb} Mo au plus)

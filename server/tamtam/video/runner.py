@@ -19,6 +19,7 @@ _log = log.get("video")
 TICK_S = 3
 TIMEOUT_S = 3600
 MIN_RAM_MB = 1500      # limite du conteneur en dessous de laquelle on ne lance pas de rendu (voir DEPLOY.md)
+heavy = asyncio.Lock()      # un rendu de vidéo ou une synthèse de musique à la fois : jamais leurs mémoires cumulées
 NO_MEMORY = "mémoire insuffisante : raccourcissez la vidéo ou augmentez la RAM de Tamtam dans Hangar"
 
 
@@ -159,9 +160,10 @@ async def render_one(app, v: dict) -> None:
                 await conn.execute("UPDATE videos SET progress=%s WHERE id=%s", (n, v["id"]))
                 await conn.commit()
 
-        await run_job({"project": project, "scenario": v["scenario"], "media": media,
-                       "folder": str(media_mod.media_dir(data_dir)), "out": str(out),
-                       "music": music}, work, progress)
+        async with heavy:
+            await run_job({"project": project, "scenario": v["scenario"], "media": media,
+                           "folder": str(media_mod.media_dir(data_dir)), "out": str(out),
+                           "music": music}, work, progress)
         info = await asyncio.to_thread(media_mod.store, out, data_dir)
     except (JobError, media_mod.MediaError) as exc:
         error = str(exc)

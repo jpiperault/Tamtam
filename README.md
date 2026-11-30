@@ -27,7 +27,8 @@ réseau ramène des visites.
   pour les comptes dans une autre langue, **bibliothèque** de hashtags, signatures et textes par projet.
 - **Un post par langue** : versions liées, traduites par Claude, avec leurs propres comptes, heures et médias.
 - **Vidéos promo** verticales fabriquées à partir de captures et de vidéos du jeu ou de l'appli : 3 scénarios écrits
-  par Claude (ou types), modifiables scène par scène, avec une musique choisie dans votre bibliothèque.
+  par Claude (ou types), modifiables scène par scène, avec une musique choisie dans votre bibliothèque (vos
+  morceaux, ou des morceaux composés par Claude).
 - **Calendrier** de la semaine, **médiathèque**, **utilisateurs** (administrateurs et membres).
 - **Mode simulation** pour tout essayer sans application développeur.
 

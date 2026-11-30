@@ -16,6 +16,7 @@ MOODS = {"energique": "Énergique", "joyeux": "Joyeux", "detendu": "Détendu", "
          "mysterieux": "Mystérieux"}
 LICENSES = {"cc0": "CC0 / domaine public", "by": "CC BY (auteur à citer)", "paid": "Licence achetée",
             "own": "Ma création, ou accord de l'auteur"}
+GENERATED = "Composé par Claude"         # licence « ai » : réservée aux morceaux composés dans Tamtam
 NEEDS_SOURCE = ("cc0", "by")
 VOLUME = 70                              # en %, pour un choix automatique
 DUCK = 0.3                               # part du volume gardée quand on entend le jeu

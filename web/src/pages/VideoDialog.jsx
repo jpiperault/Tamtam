@@ -235,7 +235,7 @@ export function VideoDialog({ project, media, onUse, onClose }) {
                 <button type="button" id="vid-songs" className="btn small" onClick={() => setSongs(true)}><Icon name="folder" size={14} />Mes musiques ({music.tracks.length})</button>
                 {music.tracks.length > 0 && <label className="check small"><input id="vid-auto" type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /><span>Choisir une musique pour chaque scénario</span></label>}
               </div>
-              <span className="small muted" style={{ fontWeight: 400 }}>{music.tracks.length === 0 ? "Sans morceau, seul le son de vos vidéos est gardé. Ajoutez quelques morceaux libres pour accompagner vos vidéos."
+              <span className="small muted" style={{ fontWeight: 400 }}>{music.tracks.length === 0 ? "Sans morceau, seul le son de vos vidéos est gardé. Ajoutez des morceaux, ou demandez à Claude d'en composer."
                 : "Vous pourrez changer ou enlever la musique de chaque scénario. Son volume baisse quand on entend le jeu."}</span>
             </div>
           )}

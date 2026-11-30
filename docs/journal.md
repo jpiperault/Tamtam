@@ -1,5 +1,27 @@
 # Journal
 
+## 1.14.0 — 30 novembre 2026
+
+- **Composer avec Claude** (« Créer une vidéo → Mes musiques ») : on décrit la musique, Claude écrit 3 partitions et le
+  synthétiseur de Tamtam les joue. Chacun écoute ses propositions et garde celles qui lui plaisent. Elles rejoignent
+  alors la bibliothèque commune, avec la mention « Composé par Claude ».
+- Claude ne renvoie que des notes et des réglages, jamais de code. Tout est contrôlé et borné avant d'être joué, dans un
+  processus séparé, peu prioritaire et sans secret. La composition continue si on ferme la fenêtre. Un redémarrage de
+  Tamtam l'interrompt : il faut alors la relancer.
+- **Nouveau synthétiseur** : 7 instruments pour la mélodie, 6 rythmes, 5 basses, écho, réverbération, variations
+  d'intensité et fin nette. Moins de graves et plus d'aigus que les essais, pour les haut-parleurs de téléphone.
+- Claude a pour consigne de n'imiter aucun morceau existant. Le guide explique les limites (qualité, ressemblance
+  involontaire, droits sur la musique faite avec une IA).
+- Technique : migration 0016 (table `music_drafts`, licence « ai »), `video/compose.py` (partition), `video/synth.py`
+  (sons), NumPy ajouté. En mode simulation, des morceaux types remplacent la réponse de Claude.
+
+Vérifié : 87 tests (partitions absurdes ou piégées refusées ou bornées, chaque instrument et chaque rythme joué sans
+silence ni saturation, faux Claude, limite quotidienne, propositions privées, fichiers supprimés, mémoire insuffisante,
+attente pendant une vidéo) ; parcours dans le navigateur en mode simulation, fenêtre fermée puis rouverte, vraie vidéo
+fabriquée avec un morceau gardé, affichage à la taille d'un mobile. Niveau, équilibre graves/aigus et dissonances
+mesurés sur les six morceaux types. **Pas encore vérifié** : composition par le vrai Claude (qualité, durée, coût),
+réaction des réseaux. L'appli Android ne propose pas la composition.
+
 ## 1.13.0 — 29 novembre 2026
 
 - **Musique dans les vidéos promo** : bibliothèque commune à tous les projets (« Mes musiques » dans « Créer une

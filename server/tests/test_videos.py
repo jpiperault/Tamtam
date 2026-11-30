@@ -15,7 +15,7 @@ from PIL import Image
 
 from test_api import URL, client, login, ok, png_bytes, project  # noqa: F401 - fixtures partagées
 from tamtam import ai, media as media_mod
-from tamtam.video import clips, director, music as mu, render, runner, scenario as sc
+from tamtam.video import clips, compose, director, music as mu, render, runner, scenario as sc
 from tamtam.video.scenario import Scenario, Scene
 
 db = pytest.mark.skipif(not URL.rsplit("/", 1)[-1].endswith("_test"), reason="TEST_DATABASE_URL non défini")
@@ -419,3 +419,222 @@ def _read(p: Path) -> bytes:
         return p.read_bytes()
     except OSError:
         return b""
+
+
+# --- 1.14 : morceaux composés par Claude
+
+PART = {"chords": [[57, 60, 64]] * 4, "melody": [[0, 72, 1], [1, 76, 1], [2, 79, 1], [4, 76, 2], [8, 74, 2]]}
+SCORE = {"title": "Essai", "mood": "joyeux", "description": "Vif.", "bpm": 160, "swing": 0, "lead": "carre",
+         "pad": "aucune", "bass": "marche", "drums": "chip", "arp": True, "a": PART, "b": PART, "form": ["a2", "b3"]}
+
+
+def test_compose_clean():
+    s = compose.clean({**SCORE, "bpm": 9999, "swing": 5, "mood": "inconnue", "arp": "oui", "intrus": "x",
+                       "form": ["a2", "z9"] + ["b3"] * 50,
+                       "a": {"chords": [[64, 57, 60, 60, -500]] * 9,
+                             "melody": [[0, 999, 99], [0.1, 60, 1], [2, 72, 5], [3, 74, 1], [5, 76, 1], [99, 70, 1],
+                                        [-4, 70, 1], [1]]}})
+    assert (s["bpm"], s["swing"], s["mood"], s["arp"]) == (170, 0.2, "energique", False) and "intrus" not in s
+    assert s["a"]["chords"] == [[45, 57, 60, 64]] * 4
+    assert s["a"]["melody"] == [[0, 88, 2], [2, 72, 1], [3, 74, 1], [5, 76, 1]]      # une seule note à la fois
+    assert "z9" not in s["form"] and compose.MIN_S <= compose.length(s) <= compose.MAX_S
+    for bpm in (60, 97, 170):
+        for form in (["a2"], ["a1", "b3"] * 4):
+            assert compose.MIN_S <= compose.length(compose.clean({**SCORE, "bpm": bpm, "form": form})) <= compose.MAX_S
+    many = {**PART, "melody": [[i / 4, 72, .25] for i in range(64)]}
+    assert len(compose.clean({**SCORE, "a": many})["a"]["melody"]) == compose.MAX_NOTES
+    nan, inf = float("nan"), float("inf")
+    for bad in ({"bpm": nan}, {"bpm": inf}, {"bpm": "120"}, {"bpm": True}, {"swing": None}, {"lead": "../../etc"},
+                {"drums": ["house"]}, {"form": []}, {"form": ["z"]}, {"form": 3}, {"a": None}, {"mood": {}},
+                {"a": {**PART, "chords": [[57, 60, 64]] * 3}}, {"a": {**PART, "chords": [[57, 57, 57]] * 4}},
+                {"a": {**PART, "melody": []}}, {"a": {**PART, "melody": [[nan, 72, 1]] * 5}},
+                {"a": {**PART, "melody": [[0, [72], 1]] * 5}}, {"a": {**PART, "melody": 5}}):
+        with pytest.raises(compose.ScoreError):
+            compose.clean({**SCORE, **bad})
+    with pytest.raises(compose.ScoreError):
+        compose.clean({})
+    with pytest.raises(compose.ScoreError):
+        compose.clean([])
+    good, note = compose.parse(json.dumps({"pieces": [{**SCORE, "lead": "x"}, SCORE], "note": " a\nb "}))
+    assert len(good) == 1 and note == "a b"
+    for raw in ("", "[]", "{}", '{"pieces": 3}', '{"pieces": []}', '{"pieces": [{}, 4, null]}'):
+        with pytest.raises(ai.AIError):
+            compose.parse(raw)
+
+
+def test_compose_schema():
+    piece = compose.schema()["properties"]["pieces"]["items"]["properties"]
+    assert set(piece) == set(SCORE) == set(compose.clean(SCORE))
+    found = compose.simulated()
+    assert {s["mood"] for s in found} == set(mu.MOODS)
+    for s in found:
+        for p in "ab":      # aucune note de plus d'un temps ne frotte avec l'accord, sur un temps fort
+            for start, m, length in s[p]["melody"]:
+                chord = {c % 12 for c in s[p]["chords"][int(start // 4)]}
+                assert start % 1 or length < 1 or m % 12 in chord or not {(m - 1) % 12, (m + 1) % 12} & chord, s["title"]
+
+
+@tools
+def test_compose_render(tmp_path):
+    """Chaque instrument et chaque rythme produit un son continu, sans saturation."""
+    np = pytest.importorskip("numpy")
+    from tamtam.video import synth
+    assert set(compose.DRUMS) == set(synth.DRUMS) and set(compose.BASSES) == set(synth.BASS)
+    assert set(compose.LEADS) == set(synth.GAIN) == set(synth.ECHO)
+    every = [list(compose.LEADS), list(compose.PADS), list(compose.BASSES), list(compose.DRUMS)]
+    for i in range(7):
+        lead, pad, bass, drums = (v[i % len(v)] for v in every)
+        s = {**compose.clean({**SCORE, "lead": lead, "pad": pad, "bass": bass, "drums": drums}), "form": ["a1", "b3"]}
+        x = synth.play(s)
+        label = f"{lead} {pad} {bass} {drums}"
+        assert x.shape[0] == 2 and np.isfinite(x).all() and 0.5 < np.abs(x).max() <= 0.9, label
+        assert abs(x.shape[1] / synth.SR - compose.length(s) - synth.TAIL) < 0.01
+        assert np.abs(np.diff(x[:, -50:])).max() < 0.01 and np.abs(x[:, -5:]).max() < 0.001, label      # fin sans clic
+        for second in range(int(compose.length(s))):
+            part = x[:, second * synth.SR:(second + 1) * synth.SR]
+            assert np.sqrt((part ** 2).mean()) > 0.01, f"{label} : silence à {second} s"
+    s = compose.clean(SCORE)
+    out = tmp_path / "m.m4a"
+    assert abs(compose.render(s, out) - compose.length(s) - synth.TAIL) < 0.3 and out.is_file()
+    assert (synth.play(s) == synth.play(s)).all()
+    with pytest.raises(clips.ClipError):
+        compose.render({}, tmp_path / "x.m4a")
+    assert not (tmp_path / "x.m4a").exists()
+
+
+@db
+@tools
+def test_compose_api(client, project, monkeypatch):  # noqa: F811
+    import time
+
+    from tamtam.api import music as api_music
+
+    app = client.app_ref
+    root = mu.music_dir(app.state.settings.data_dir)
+    files_before = len(list(root.glob("*")))
+    url, body = "/api/v1/music/compose", {"request": "vif et joyeux"}
+    played = []
+
+    def render_fake(score, dst):
+        played.append(score["title"])
+        if score["title"] == "Muet":
+            raise clips.ClipError("non")
+        Path(dst).write_bytes(b"son")
+        return 30.0
+
+    def wait():
+        for _ in range(200):
+            r = ok(client.get("/api/v1/music/drafts"))
+            if not r["job"]["running"]:
+                return r
+            time.sleep(0.05)
+        raise AssertionError("composition sans fin")
+
+    monkeypatch.setattr(compose, "render", render_fake)
+    for bad in ({"request": " "}, {"request": "a", "mood": "x"}, {}):
+        assert client.post(url, json=bad).status_code == 422
+
+    monkeypatch.setattr(runner, "ram_limit_mb", lambda: 512)
+    assert "512 Mo" in client.post(url, json=body).json()["detail"]
+    monkeypatch.setattr(runner, "ram_limit_mb", lambda: 2048)
+
+    # Jamais pendant la fabrication d'une vidéo : la composition attend son tour.
+    client.portal.call(runner.heavy.acquire)
+    ok(client.post(url, json=body), 202)
+    time.sleep(0.5)
+    assert ok(client.get("/api/v1/music/drafts"))["job"]["running"] and not played
+    assert "déjà en cours" in client.post(url, json=body).json()["detail"]
+
+    async def release():
+        runner.heavy.release()
+
+    client.portal.call(release)
+    for x in wait()["drafts"]:
+        ok(client.delete(f"/api/v1/music/drafts/{x['id']}"))
+
+    # Sans clé, en simulation : l'ambiance choisie d'abord, aucun appel compté.
+    calls_before = ok(client.get("/api/v1/ai/status"))["used_today"]
+    assert ok(client.post(url, json={**body, "mood": "retro"}), 202)["running"]
+    r = wait()
+    assert r["job"]["done"] == 3 and "simulation" in r["job"]["note"] and r["drafts"][-1]["mood"] == "retro"
+    assert ok(client.get("/api/v1/ai/status"))["used_today"] == calls_before
+    d = r["drafts"][0]
+    assert "token" not in d and client.get(d["url"]).content == b"son"
+    n = len(ok(client.get("/api/v1/music"))["tracks"])
+    for bad in ("", "  "):
+        assert client.post(f"/api/v1/music/drafts/{d['id']}/keep", json={"title": bad}).status_code == 422
+    t = ok(client.post(f"/api/v1/music/drafts/{d['id']}/keep", json={"title": " Mon titre "}), 201)
+    assert (t["title"], t["license"], t["license_label"], t["credit"]) == ("Mon titre", "ai", mu.GENERATED, "")
+    assert client.get(t["url"]).content == b"son" and client.get(d["url"]).status_code == 404
+    assert client.post(f"/api/v1/music/drafts/{d['id']}/keep", json={"title": "x"}).status_code == 404
+    lib = ok(client.get("/api/v1/music"))
+    assert len(lib["tracks"]) == n + 1 and "ai" not in lib["licenses"]
+    assert client.post("/api/v1/music", data={"title": "x", "license": "ai", "mood": "retro", "rights": "true"},
+                       files={"file": ("m.mp3", b"ID3")}).status_code == 422      # réservée aux morceaux de Tamtam
+    gone = r["drafts"][1]
+    ok(client.delete(f"/api/v1/music/drafts/{gone['id']}"))
+    assert client.get(gone["url"]).status_code == 404 and len(list(root.glob("*"))) == files_before + 2
+
+    # Vrai appel (faux Claude) : une partition refusée, une injouable, une bonne ; une rédaction comptée.
+    sent = []
+
+    async def fake(_client, model, req):
+        sent.append(req)
+        assert client.portal is not None
+        pieces = [{**SCORE, "title": "Muet"}, {**SCORE, "bpm": "x"}, {**SCORE, "title": "Bon"}]
+        return SimpleNamespace(stop_reason=sent_reason[0], model=model,
+                               usage=SimpleNamespace(input_tokens=5, output_tokens=7),
+                               content=[SimpleNamespace(type="text", text=json.dumps({"pieces": pieces, "note": "Ok."}))])
+
+    sent_reason = ["end_turn"]
+    monkeypatch.setattr(ai, "_call", fake)
+    key = {"model": "claude-opus-5-5", "daily_limit": calls_before + 2, "api_key": "sk-ant-test"}
+    ok(client.put("/api/v1/admin/ai", json=key))
+    try:
+        ok(client.post(url, json=body), 202)
+        r = wait()
+        assert r["job"]["done"] == 1 and r["job"]["note"].startswith("Ok. 1 morceau") and r["drafts"][0]["title"] == "Bon"
+        assert ok(client.get("/api/v1/ai/status"))["used_today"] == calls_before + 1
+        asked = sent[0]["messages"][0]["content"]
+        assert "vif et joyeux" in asked and "Mon titre" in asked and "{" not in sent[0]["system"]
+        sent_reason[0] = "refusal"
+        ok(client.post(url, json=body), 202)
+        assert "refusé" in wait()["job"]["error"]
+        assert ok(client.get("/api/v1/ai/status"))["used_today"] == calls_before + 1      # un échec ne compte pas
+        # Une seule composition à la fois, pour tout Tamtam.
+        api_music._jobs[-1] = {"running": True}
+        assert "autre personne" in client.post(url, json=body).json()["detail"]
+        del api_music._jobs[-1]
+        ok(client.put("/api/v1/admin/ai", json={**key, "daily_limit": calls_before + 1}))
+        assert client.post(url, json=body).status_code == 429
+    finally:
+        ok(client.put("/api/v1/admin/ai", json={**key, "daily_limit": 50, "api_key": ""}))
+
+    # Au-delà de la limite, les plus anciennes propositions et leurs fichiers disparaissent.
+    monkeypatch.setattr(api_music, "MAX_DRAFTS", 3)
+    ok(client.post(url, json=body), 202)
+    r = wait()
+    assert len(r["drafts"]) == 3 and "Bon" not in [x["title"] for x in r["drafts"]]
+    assert len(list(root.glob("*"))) == files_before + 4
+
+    # Les propositions d'une autre personne sont invisibles.
+    d = r["drafts"][0]
+
+    async def give(user_id):
+        async with app.state.pool.connection() as conn:
+            await conn.execute("UPDATE music_drafts SET created_by=%s WHERE id=%s", (user_id, d["id"]))
+            await conn.commit()
+
+    client.portal.call(give, None)
+    assert client.get(d["url"]).status_code == 404 and client.delete(f"/api/v1/music/drafts/{d['id']}").status_code == 404
+    assert client.post(f"/api/v1/music/drafts/{d['id']}/keep", json={"title": "x"}).status_code == 404
+    assert len(ok(client.get("/api/v1/music/drafts"))["drafts"]) == 2
+    client.portal.call(api_music._purge, app, 0)
+    for x in r["drafts"][1:]:
+        ok(client.delete(f"/api/v1/music/drafts/{x['id']}"))
+    ok(client.delete(f"/api/v1/music/{t['id']}"))
+    assert len(list(root.glob("*"))) == files_before
+    cookies = dict(client.cookies)
+    client.cookies.clear()
+    assert client.get("/api/v1/music/drafts").status_code == 401 and client.post(url, json=body).status_code == 401
+    client.cookies.update(cookies)

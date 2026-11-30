@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, ai, datadir, db, legal, log, media, security, seed, worker
 from .video import runner as video_runner
-from .api import router
+from .api import music as music_api, router
 from .config import ConfigError, Settings, load_settings
 
 _log = log.get("main")
@@ -113,6 +113,11 @@ def create_app(settings: Settings) -> FastAPI:
             if video_task:      # un rendu dure plusieurs minutes : on le coupe tout de suite
                 video_task.cancel()
                 await asyncio.wait([video_task], timeout=1.0)
+            composing = list(music_api.tasks)
+            for t in composing:
+                t.cancel()
+            if composing:
+                await asyncio.wait(composing, timeout=1.0)
             if task:
                 try:
                     await asyncio.wait_for(task, 1.5)
