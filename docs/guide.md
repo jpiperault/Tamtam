@@ -207,7 +207,8 @@ douceur. Le volume baisse quand on entend le jeu.
 - Même avec une bonne licence, un réseau peut signaler la musique par erreur. Gardez la page ou la facture pour
   contester. Tamtam garde le titre, l'auteur, la licence et la page avec le scénario de la vidéo, même si vous
   supprimez ensuite le morceau. Si vous supprimez le scénario, cette trace disparaît aussi.
-- TikTok a ses propres règles pour la musique des contenus promotionnels : vérifiez-les avant de publier.
+- TikTok a ses propres règles pour la musique des contenus promotionnels : vérifiez-les avant de publier. Pour les
+  photos, Tamtam ne lui demande pas d'ajouter une musique, sauf si vous cochez la case prévue.
 - N'utilisez pas une chanson connue sans autorisation, même un court extrait.
 
 ### Faire composer une musique par Claude
@@ -230,6 +231,8 @@ Les morceaux durent environ 25 à 60 secondes.
   une ressemblance involontaire reste possible. Si un morceau vous rappelle une musique connue, ne l'utilisez pas.
 - Selon les pays, une musique faite avec une IA peut ne pas être protégée par le droit d'auteur : vous pouvez ne pas
   avoir l'exclusivité. Vérifiez aussi si le réseau demande de signaler les contenus faits avec une IA.
+- **Sur TikTok**, Tamtam ajoute « Musique créée avec une IA » à la fin du texte (voir « Réglages TikTok »). Ce n'est
+  pas l'étiquette « contenu généré par IA » de TikTok. Sur les autres réseaux, rien n'est ajouté.
 
 ### Rédiger avec Claude
 
@@ -295,7 +298,15 @@ choisir à chaque post, sans valeur par défaut :
   désactivés dans TikTok) ;
 - **Divulgation du contenu** : à activer si le post fait la promotion de vous-même (**Votre marque** : étiquette
   « Contenu promotionnel ») ou d'un tiers (**Contenu de marque** : étiquette « Partenariat rémunéré », impossible en
-  « Moi uniquement »).
+  « Moi uniquement ») ;
+- **Laisser TikTok ajouter une musique** (photos seulement, décoché au départ) : déconseillé pour une promotion, car
+  vous ne choisissez pas le morceau et il peut être interdit pour cet usage ;
+- **Mention « musique IA »** : ce champ apparaît quand la musique de la vidéo est composée par Claude. La mention est
+  déjà remplie, dans la langue du compte ou du post. Tamtam l'ajoute à la fin du texte, et l'aperçu et le compteur en
+  tiennent compte. Vous pouvez la modifier, ou la vider pour ne rien ajouter. Elle n'est pas ajoutée deux fois si votre
+  texte la contient déjà. Elle s'ajoute aussi aux posts créés dans l'appli Android, même si l'appli ne l'affiche pas.
+  Tamtam reconnaît les vidéos qu'il a fabriquées, mais **pas une vidéo téléchargée puis renvoyée** : écrivez alors la
+  mention dans le texte.
 
 La phrase « En publiant, vous acceptez… » au-dessus des boutons renvoie aux règles de TikTok. Une vidéo plus longue
 que ce que le compte accepte est signalée avant l'envoi. Après la publication, TikTok peut mettre quelques minutes à

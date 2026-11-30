@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { useApp } from "../App.jsx";
-import { cropRatio, fmtDateTime, problems, textLength, toLocalInput, warnings, withUtm } from "../rules.js";
+import { cropRatio, fmtDateTime, musicNote, problems, textLength, toLocalInput, warnings, withMusicNote, withUtm } from "../rules.js";
 import { Chip, Dialog, Icon, Loading, NETWORKS, Net, ORDER, Seg, useRun, useToast } from "../ui.jsx";
 import { LibraryDialog, TranslateBar, VisualDialog, appendSnippet } from "./ComposerTools.jsx";
 import { VideoDialog } from "./VideoDialog.jsx";
@@ -75,7 +75,8 @@ const TT_PRIVACY = {
   PUBLIC_TO_EVERYONE: "Tout le monde", MUTUAL_FOLLOW_FRIENDS: "Amis (abonnés mutuels)",
   FOLLOWER_OF_CREATOR: "Abonnés", SELF_ONLY: "Moi uniquement",
 };
-export const TT_EMPTY = { privacy_level: "", allow_comment: false, allow_duet: false, allow_stitch: false, disclose: false, brand_organic: false, brand_content: false };
+export const TT_EMPTY = { privacy_level: "", allow_comment: false, allow_duet: false, allow_stitch: false, disclose: false, brand_organic: false, brand_content: false,
+  auto_music: false, music_note: null };
 const MUSIC_URL = "https://www.tiktok.com/legal/page/global/music-usage-confirmation/en";
 const BC_URL = "https://www.tiktok.com/legal/page/global/bc-policy/en";
 
@@ -91,7 +92,7 @@ export function tiktokIssues(o, info, kinds, media) {
   return out;
 }
 
-function TikTokPanel({ account, value, onChange, info, isVideo }) {
+function TikTokPanel({ account, value, onChange, info, isVideo, isPhoto, note }) {
   const o = value || TT_EMPTY;
   const set = (patch) => onChange({ ...o, ...patch });
   const label = isVideo ? "votre vidéo" : "vos photos";
@@ -137,6 +138,12 @@ function TikTokPanel({ account, value, onChange, info, isVideo }) {
           )}
         </div>
       </>}
+      {isPhoto && <label className="check"><input type="checkbox" className="tt-auto-music" checked={o.auto_music} onChange={(e) => set({ auto_music: e.target.checked })} />
+        <span>Laisser TikTok ajouter une musique<br /><span className="small muted">Déconseillé pour une promotion : vous ne choisissez pas le morceau, et il peut être interdit pour cet usage.</span></span></label>}
+      {note !== null && <label className="field">Mention « musique IA »
+        <input className="input tt-music-note" maxLength={150} value={note} onChange={(e) => set({ music_note: e.target.value })} placeholder="Vide : aucune mention" />
+        <span className="small muted" style={{ fontWeight: 400 }}>La musique de cette vidéo est composée par une IA et TikTok demande de l'indiquer. Tamtam ajoute cette mention à la fin du texte, sauf si elle y est déjà.</span>
+      </label>}
     </div>
   );
 }
@@ -424,6 +431,10 @@ export default function Composer({ editId, copyId, recycleId, date }) {
     if (platform === "facebook" && !fbShort) return withUtm(link.trim(), "facebook", campaign.trim()) || link.trim();
     return shortLink;
   };
+  // Mention à ajouter sur ce compte TikTok (null : aucune musique IA dans les médias). Même ordre que le serveur.
+  const noteFor = (v, a) => (a.platform === "tiktok" && value(v, src, "media").some((m) => m.ai_music)
+    ? musicNote(rules, v.ttOpts[a.id], [a.language, v.language, defaults[0]]) : null);
+  const sentText = (v, a) => withMusicNote(v.overrides[a.id] ?? v.body, noteFor(v, a) || "");
   const ttChosen = chosen.filter((a) => a.platform === "tiktok");
   const ttAll = (accounts || []).filter((a) => a.platform === "tiktok" && versions.some((v) => !v.locked && v.selected.includes(a.id)));
   const ttKey = ttAll.map((a) => a.id).join(",");
@@ -444,7 +455,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
     const files = value(v, src, "media");
     const vKinds = files.map((m) => m.kind);
     const vLink = Boolean(value(v, src, "link").trim());
-    list.forEach((a) => out.push(...problems(rules, a.platform, v.overrides[a.id] ?? v.body, vKinds, vLink)));
+    list.forEach((a) => out.push(...problems(rules, a.platform, sentText(v, a), vKinds, vLink)));
     list.filter((a) => a.platform === "tiktok").forEach((a) => out.push(...tiktokIssues(v.ttOpts[a.id] || TT_EMPTY, ttInfo[a.id], vKinds, files)));
     const long = files.find((m) => m.kind === "video" && m.duration_s > 180);
     if (long) list.filter((a) => a.platform === "youtube" || a.platform === "bluesky").forEach((a) => out.push(`${NETWORKS[a.platform].label} : la vidéo dure ${Math.round(long.duration_s)} s, 3 minutes au plus.`));
@@ -700,7 +711,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
             <div className="row" style={{ justifyContent: "space-between" }}>
               <div className="meters">
                 {chosen.map((a) => {
-                  const n = textLength(rules, a.platform, textFor(a.id), hasLink);
+                  const n = textLength(rules, a.platform, sentText(cur, a), hasLink);
                   const lim = rules.rules[a.platform].text;
                   return (
                     <span key={a.id} className={`meter${n > lim ? " over" : ""}`} title={NETWORKS[a.platform].label}>
@@ -802,6 +813,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
             <div className="field">
               <span className="label">Réglages TikTok</span>
               {ttChosen.map((a) => <TikTokPanel key={a.id} account={a} info={ttInfo[a.id]} isVideo={kinds.includes("video")}
+                isPhoto={kinds.includes("image") && !kinds.includes("video")} note={noteFor(cur, a)}
                 value={ttOpts[a.id]} onChange={(v) => setTtOpts((s) => ({ ...s, [a.id]: v }))} />)}
             </div>
           )}
@@ -841,7 +853,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
         <div className="previews">
           {chosen.length === 0 ? <div className="card empty">Choisissez au moins un compte pour voir l'aperçu.</div>
             : chosen.map((a) => {
-              const t = textFor(a.id);
+              const t = sentText(cur, a);
               const bad = problems(rules, a.platform, t, kinds, hasLink).length > 0;
               return (
                 <div key={a.id} className="card" style={{ padding: 14 }}>

@@ -28,6 +28,9 @@ def video_out(v: dict, result: dict | None = None) -> dict:
     out = {k: v[k] for k in COLS.split(", ")}
     if credit:      # dans les remarques aussi : l'appli Android les affiche, mais ne connaît pas `credit`
         out["notes"] = [*v["notes"], f"À ajouter au texte du post : {credit}"]
+    if v["music"] and v["music"]["license"] == "ai":
+        out["notes"] = [*out["notes"], "Musique composée par une IA : sur TikTok, Tamtam ajoute une mention à la fin du "
+                                       "texte. Vous pouvez la modifier sur le site, dans les réglages TikTok du post."]
     return {**out, "credit": credit, "total": sc.total(Scenario(**v["scenario"])),
             "result": media_out(result) if result else None}
 

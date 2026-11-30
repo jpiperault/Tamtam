@@ -25,6 +25,8 @@ class TikTokOptions(BaseModel):
     disclose: bool = False          # « Content Disclosure Setting »
     brand_organic: bool = False     # « Votre marque » → « Contenu promotionnel »
     brand_content: bool = False     # « Contenu de marque » → « Partenariat rémunéré »
+    auto_music: bool = False        # photos : laisser TikTok ajouter une musique
+    music_note: str | None = Field(default=None, max_length=150)   # musique IA : None = mention automatique, "" = aucune
 
 
 def tiktok_problems(o: TikTokOptions) -> list[str]:
@@ -96,15 +98,29 @@ async def _post_full(conn, post_id: int) -> dict | None:
         LEFT JOIN links l ON l.post_target_id=t.id
         WHERE t.post_id=%s ORDER BY array_position(%s::text[], t.platform)""", (post_id, list(platforms.PLATFORMS)))
     post["media"] = [{"id": m["id"], "kind": m["kind"], "url": f"/m/{m['token']}{m['ext']}", "filename": m["filename"],
-                      "duration_s": m["duration_s"], "width": m["width"], "height": m["height"]}
+                      "duration_s": m["duration_s"], "ai_music": m["ai_music"], "width": m["width"], "height": m["height"]}
                      for m in await fetchall(conn, "SELECT m.* FROM post_media pm JOIN media m ON m.id=pm.media_id "
                                                    "WHERE pm.post_id=%s ORDER BY pm.position", (post_id,))]
     post["versions"], post["translation_stale"] = await _versions(conn, post)
     return post
 
 
+async def _keep_notes(conn, body: PostIn, post_id: int) -> None:
+    """L'appli Android ne connaît pas la mention « musique IA » : elle ne doit pas effacer celle choisie sur le site."""
+    for t in await fetchall(conn, "SELECT social_account_id AS id, options->>'music_note' AS note FROM post_targets "
+                                  "WHERE post_id=%s AND platform='tiktok'", (post_id,)):
+        opts = body.tiktok.get(str(t["id"])) or TikTokOptions()
+        if t["note"] is not None and "music_note" not in opts.model_fields_set:
+            body.tiktok[str(t["id"])] = opts.model_copy(update={"music_note": t["note"]})
+
+
 async def _validate(conn, body: PostIn, tz: str = "Europe/Paris", post_id: int | None = None) -> tuple[list[dict], list[dict]]:
     project = await project_or_404(conn, body.project_id)
+    language = getattr(body, "language", "")
+    if post_id:
+        await _keep_notes(conn, body, post_id)
+        if not language:
+            language = (await fetchone(conn, "SELECT language FROM posts WHERE id=%s", (post_id,)))["language"]
     if body.recycled_from and not await fetchone(conn, "SELECT 1 FROM posts WHERE id=%s AND project_id=%s",
                                                  (body.recycled_from, body.project_id)):
         body.recycled_from = None
@@ -112,13 +128,13 @@ async def _validate(conn, body: PostIn, tz: str = "Europe/Paris", post_id: int |
         raise HTTPException(422, "le lien doit commencer par https://")
     accounts = []
     if body.account_ids:
-        accounts = await fetchall(conn, "SELECT id, platform, name, status FROM social_accounts "
+        accounts = await fetchall(conn, "SELECT id, platform, name, status, language FROM social_accounts "
                                         "WHERE project_id=%s AND id = ANY(%s)", (body.project_id, body.account_ids))
         if len(accounts) != len(set(body.account_ids)):
             raise HTTPException(422, "un des comptes choisis n'appartient pas à ce projet")
     media = []
     if body.media_ids:
-        rows = await fetchall(conn, "SELECT id, kind FROM media WHERE project_id=%s AND id = ANY(%s) "
+        rows = await fetchall(conn, "SELECT id, kind, ai_music FROM media WHERE project_id=%s AND id = ANY(%s) "
                                     "ORDER BY id FOR KEY SHARE",      # pas supprimés avant la fin de l'enregistrement
                               (body.project_id, body.media_ids))
         by_id = {r["id"]: r for r in rows}
@@ -132,9 +148,13 @@ async def _validate(conn, body: PostIn, tz: str = "Europe/Paris", post_id: int |
         kinds = [m["kind"] for m in media]
         for a in accounts:
             text = body.overrides.get(str(a["id"]), body.body)
+            if a["platform"] == "tiktok":
+                opts = body.tiktok.get(str(a["id"])) or TikTokOptions()
+                text = platforms.tiktok.full_text(text, opts.model_dump(), any(m["ai_music"] for m in media), a["language"],
+                                                  language, *project["languages"][:1])
             problems += platforms.check(a["platform"], text, kinds, bool(body.link_url))
             if a["platform"] == "tiktok":
-                problems += tiktok_problems(body.tiktok.get(str(a["id"])) or TikTokOptions())
+                problems += tiktok_problems(opts)
             if a["platform"] == "youtube":
                 yt = body.youtube.get(str(a["id"])) or YouTubeOptions()
                 if not (yt.title.strip() or text.strip()):
@@ -354,7 +374,8 @@ async def delete_post(post_id: int, user=Depends(current_user), conn=Depends(get
 @router.get("/rules")
 async def rules(request: Request, user=Depends(current_user), conn=Depends(get_conn)):
     return {"approval_required": await approval_required(conn),
-            "rules": platforms.RULES, "labels": platforms.LABELS, "x_url_length": platforms.base.X_URL_LENGTH,
+            "rules": platforms.RULES, "labels": platforms.LABELS, "music_notes": platforms.tiktok.MUSIC_NOTES,
+            "x_url_length": platforms.base.X_URL_LENGTH,
             "public_url": request.app.state.settings.public_url, "timezone": request.app.state.settings.timezone}
 
 

@@ -256,6 +256,63 @@ def test_api_and_render(client, project, files, tmp_path, monkeypatch):  # noqa:
     client.cookies.update(cookies)
 
 
+def test_ai_music_flag():
+    v = {"music": None, "media": {"m1": {"media_id": 1}, "m2": {"media_id": 2}},
+         "scenario": {"scenes": [{"media": "m1", "sound": True}, {"media": "m2", "sound": False}]}}
+    assert not runner.has_ai_music(v, set()) and not runner.has_ai_music(v, {2})      # son coupé
+    assert runner.has_ai_music(v, {1}) and runner.has_ai_music({**v, "music": {"license": "ai"}}, set())
+    assert not runner.has_ai_music({**v, "music": {"license": "cc0"}}, {2})
+
+
+@db
+@tools
+def test_ai_music_kept(client, project, files, monkeypatch):  # noqa: F811
+    """La vidéo garde la trace de sa musique IA, même si on change de morceau ou supprime le scénario ensuite."""
+    pid, app = project["id"], client.app_ref
+    if runner.unavailable():
+        pytest.skip(runner.unavailable())
+    m = upload(client, pid, "jeu.mp4", (files / "jeu.mp4").read_bytes())
+    assert m["ai_music"] is False
+
+    async def sql(q, *args):
+        async with app.state.pool.connection() as conn:
+            cur = await conn.execute(q, args)
+            row = await cur.fetchone() if cur.description else None
+            await conn.commit()
+            return row
+
+    token = "essaiia"
+    mu.path_for(app.state.settings.data_dir, token).parent.mkdir(parents=True, exist_ok=True)
+    mu.path_for(app.state.settings.data_dir, token).write_bytes(b"son")
+    t = client.portal.call(sql, "INSERT INTO music(token, title, license, mood, duration_s, size) "
+                                "VALUES (%s,'IA','ai','retro',30,3) RETURNING id", token)
+    url = f"/api/v1/projects/{pid}/videos"
+    v = ok(client.post(url, json={"mode": "types", "media_ids": [m["id"]], "music": False}), 201)["videos"][0]
+    assert not [n for n in v["notes"] if "IA" in n]
+    v = ok(client.put(f"/api/v1/videos/{v['id']}/music", json={"music_id": t["id"]}))
+    assert sum("IA" in n for n in v["notes"]) == 1
+
+    async def job(request, *_a):
+        shutil.copy(files / "jeu.mp4", request["out"])
+
+    async def work():
+        await runner.render_one(app, await runner.claim(app.state.pool))
+
+    def make():
+        ok(client.post(f"/api/v1/videos/{v['id']}/render"), 202)
+        client.portal.call(work)
+        return next(x for x in ok(client.get(url)) if x["id"] == v["id"])["result"]
+
+    monkeypatch.setattr(runner, "run_job", job)
+    first = make()
+    assert first["ai_music"] is True
+    ok(client.put(f"/api/v1/videos/{v['id']}/music", json={}))
+    assert make()["ai_music"] is False
+    ok(client.delete(f"/api/v1/videos/{v['id']}"))
+    ok(client.delete(f"/api/v1/music/{t['id']}"))
+    assert next(x for x in ok(client.get(f"/api/v1/projects/{pid}/media")) if x["id"] == first["id"])["ai_music"] is True
+
+
 # --- 1.13 : musiques
 
 def tone(path, freq, seconds, *codec):
@@ -404,6 +461,7 @@ def test_music_api(client, project, files, tmp_path, monkeypatch):  # noqa: F811
     ok(client.delete(f"/api/v1/music/{t['id']}"))
     assert client.get(t["url"]).status_code == 404 and len(list(root.glob("*"))) == 1
     v = next(x for x in ok(client.get(url)) if x["id"] == v["id"])
+    assert not [x for x in v["notes"] if "IA" in x]
     assert v["music"]["title"] == "Nuit" and "Ada" in v["credit"]        # la trace de la licence reste
     assert "n'existe plus" in client.post(f"/api/v1/videos/{v['id']}/render").json()["detail"]
     assert ok(client.put(f"/api/v1/videos/{v['id']}/music", json={}))["music"] is None

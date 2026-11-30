@@ -532,9 +532,119 @@ def test_tiktok_settings_unit():
                    "brand_content_toggle": True, "disable_duet": True, "disable_stitch": True}
     photo = post_settings({"privacy_level": "SELF_ONLY"}, info, False)
     assert photo["disable_comment"] is True and "disable_duet" not in photo
+    assert photo["auto_add_music"] is False and "auto_add_music" not in out
+    assert post_settings({"privacy_level": "SELF_ONLY", "auto_music": True}, info, False)["auto_add_music"] is True
     for bad in ({}, {"privacy_level": "FOLLOWER_OF_CREATOR"}):
         with pytest.raises(PublishError):
             post_settings(bad, info, True)
+
+
+def test_tiktok_photo_without_music(monkeypatch):
+    """Requête envoyée à TikTok pour des photos : pas de musique ajoutée sans l'avoir demandé."""
+    import asyncio
+    import json
+
+    import httpx
+
+    from tamtam.platforms import Content, MediaFile, tiktok
+
+    sent = []
+
+    def answer(request):
+        data = {}
+        if "creator_info" in request.url.path:
+            data = {"privacy_level_options": ["SELF_ONLY"]}
+        elif "content/init" in request.url.path:
+            sent.append(json.loads(request.content)["post_info"])
+            data = {"publish_id": "p1"}
+        else:
+            data = {"status": "PUBLISH_COMPLETE"}
+        return httpx.Response(200, json={"data": data, "error": {"code": "ok"}})
+
+    monkeypatch.setattr(tiktok, "client", lambda *_a: httpx.AsyncClient(transport=httpx.MockTransport(answer)))
+    photo = MediaFile("image", "x", "https://t.example/m/x.jpg", "image/jpeg", 1)
+    for opts in ({}, {"auto_music": True}):
+        asyncio.run(tiktok.publish({"access_token": "t"}, Content("Photo", media=[photo],
+                                                                  options={"privacy_level": "SELF_ONLY", **opts})))
+    assert [x["auto_add_music"] for x in sent] == [False, True]
+
+
+def test_tiktok_ai_music_note(client, project, accounts, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from tamtam import worker
+    from tamtam.platforms import Result, tiktok
+    from tamtam.ai import LANGUAGES
+
+    assert set(tiktok.MUSIC_NOTES) == set(LANGUAGES)
+    fr, en = tiktok.MUSIC_NOTES["fr"], tiktok.MUSIC_NOTES["en"]
+    assert tiktok.full_text("A", {}, False) == "A" and tiktok.full_text(" ", {}, True) == fr
+    assert tiktok.full_text("A\n", {}, True, "", None, "en") == f"A\n\n{en}"
+    assert tiktok.full_text(f"{fr} !", {}, True) == f"{fr} !" and tiktok.full_text("A", {"music_note": " "}, True) == "A"
+    assert ok(client.get("/api/v1/rules"))["music_notes"]["en"] == en
+
+    tt, x = accounts["tiktok"]["id"], accounts["x"]["id"]
+    app = client.app_ref
+    img = ok(client.post(f"/api/v1/projects/{project['id']}/media",
+                         files={"file": ("p.png", png_bytes((9, 8, 7, 255)), "image/png")}), 201)
+    assert img["ai_music"] is False
+
+    async def run(sql, *args):
+        async with app.state.pool.connection() as conn:
+            cur = await conn.execute(sql, args)
+            rows = await cur.fetchall() if cur.description else None
+            await conn.commit()
+            return rows
+
+    client.portal.call(run, "UPDATE media SET ai_music=true WHERE id=%s", img["id"])
+    texts = {}
+
+    async def publish(platform, _account, content, _version):
+        texts[platform] = content.text
+        return Result("test")
+
+    monkeypatch.setattr(worker.platforms, "publish", publish)
+    opts = {"privacy_level": "SELF_ONLY"}
+    later = (datetime.now(timezone.utc) + timedelta(days=400)).isoformat()
+    base = {"project_id": project["id"], "mode": "at", "scheduled_at": later, "body": "Bonjour",
+            "account_ids": [tt, x], "media_ids": [img["id"]], "tiktok": {str(tt): opts}}
+
+    def sent(post):
+        texts.clear()
+        for t in post["targets"]:
+            client.portal.call(worker.publish_target, app, t["id"])
+        ok(client.delete(f"/api/v1/posts/{post['id']}"))
+        return texts
+
+    # Ajoutée sur TikTok seulement, dans la langue du compte si elle est réglée ; modifiable, ou vide.
+    post = ok(client.post("/api/v1/posts", json=base), 201)
+    assert post["media"][0]["ai_music"] is True
+    assert sent(post) == {"tiktok": f"Bonjour\n\n{fr}", "x": "Bonjour"}
+    ok(client.patch(f"/api/v1/accounts/{tt}", json={"language": "en"}))
+    assert sent(ok(client.post("/api/v1/posts", json=base), 201))["tiktok"] == f"Bonjour\n\n{en}"
+    ok(client.patch(f"/api/v1/accounts/{tt}", json={"language": ""}))
+    none = {**base, "tiktok": {str(tt): {**opts, "music_note": ""}}}
+    assert sent(ok(client.post("/api/v1/posts", json=none), 201))["tiktok"] == "Bonjour"
+
+    # L'appli Android ne connaît pas la mention : elle garde celle du site, même sans réglages TikTok.
+    mine = {**base, "tiktok": {str(tt): {**opts, "music_note": "Ma mention"}}}
+    post = ok(client.post("/api/v1/posts", json=mine), 201)
+
+    def note(p):
+        return next(t["options"]["music_note"] for t in p["targets"] if t["platform"] == "tiktok")
+
+    url = f"/api/v1/posts/{post['id']}"
+    assert note(ok(client.put(url, json=base))) == "Ma mention"
+    assert note(ok(client.put(url, json={**base, "mode": "draft", "tiktok": {}}))) == "Ma mention"
+    assert note(ok(client.put(url, json={**base, "tiktok": {str(tt): {**opts, "music_note": None}}}))) is None
+    assert sent(ok(client.put(url, json=mine)))["tiktok"] == "Bonjour\n\nMa mention"
+
+    # La mention compte dans la longueur du texte.
+    long = {**base, "account_ids": [tt], "body": "a" * 2200}
+    r = client.post("/api/v1/posts", json=long)
+    assert r.status_code == 422 and "TikTok" in r.json()["detail"] and "de trop" in r.json()["detail"]
+    post = ok(client.post("/api/v1/posts", json={**long, "tiktok": none["tiktok"]}), 201)
+    ok(client.delete(f"/api/v1/posts/{post['id']}"))
 
 
 def test_legal_pages(client):

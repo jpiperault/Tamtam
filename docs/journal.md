@@ -1,5 +1,24 @@
 # Journal
 
+## 1.14.1 — 30 novembre 2026
+
+- **Photos TikTok sans musique automatique** : jusqu'ici, Tamtam demandait toujours à TikTok d'en ajouter une, et elle
+  peut être interdite pour une promotion. Une case, décochée au départ, permet de la demander.
+- **Mention « Musique créée avec une IA » sur TikTok** quand la musique de la vidéo est composée par Claude. Elle est
+  ajoutée à la publication, dans la langue du compte ou du post. Elle est visible dans l'aperçu, modifiable, et compte
+  dans la longueur du texte. Les posts déjà programmés la reçoivent aussi.
+- Chaque vidéo garde la trace de sa musique IA, même si on change de morceau, supprime le scénario ou réutilise la vidéo
+  avec son son. Pour les vidéos fabriquées avec la 1.14.0, seule la dernière version encore liée à un scénario inchangé
+  depuis est reconnue.
+- Technique : migration 0017 (`media.ai_music`), réglages TikTok `music_note` et `auto_music`. Une modification depuis
+  l'appli Android garde la mention choisie sur le site, mais décoche la musique automatique des photos.
+
+Vérifié : 91 tests (texte publié avec un faux réseau, langue du compte, mention modifiée ou vidée, modification sans ces
+réglages comme le fait l'appli Android, longueur, requête photo envoyée à un faux TikTok, trace gardée avec un rendu
+simulé) ; parcours dans le navigateur en mode simulation (vidéo marquée à la main dans la base), affichage à la taille
+d'un mobile. **Pas encore vérifié** : vrai TikTok, vraie appli Android, mention dans un post en plusieurs langues dans
+le navigateur, reprise des vidéos faites avec la 1.14.0.
+
 ## 1.14.0 — 30 novembre 2026
 
 - **Composer avec Claude** (« Créer une vidéo → Mes musiques ») : on décrit la musique, Claude écrit 3 partitions et le

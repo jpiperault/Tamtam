@@ -153,6 +153,13 @@ async def publish_target(app, target_id: int) -> None:
             link = await _make_link(conn, post, target, s.public_url)
         await conn.commit()
     text = target["body_override"] if target["body_override"] is not None else post["body"]
+    if target["platform"] == "tiktok" and any(m["ai_music"] for m in rows):
+        async with pool.connection() as conn:
+            cur = await conn.execute("SELECT p.languages, a.language FROM projects p LEFT JOIN social_accounts a "
+                                     "ON a.id=%s WHERE p.id=%s", (target["social_account_id"], post["project_id"]))
+            known = await cur.fetchone()
+        text = platforms.tiktok.full_text(text, target.get("options") or {}, True, known["language"],
+                                          post["language"], *known["languages"][:1])
     status, err, ext_id, ext_url, retry_at = "published", "", "", "", None
     account_alert = False
     try:

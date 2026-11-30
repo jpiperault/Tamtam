@@ -13,6 +13,17 @@ export function linkLength(rules) {
   return `${rules.public_url}/l/abcdefg`.length;
 }
 
+// Mention « musique IA » ajoutée au texte TikTok : celle choisie pour ce post (vide = aucune), sinon celle de la langue.
+export function musicNote(rules, opts, languages) {
+  return opts?.music_note ?? rules.music_notes[languages.find((l) => rules.music_notes[l]) || "fr"];
+}
+
+export function withMusicNote(text, note) {
+  const n = note.trim();
+  if (!n || text.includes(n)) return text;
+  return text.trim() ? `${text.trimEnd()}\n\n${n}` : n;
+}
+
 export function problems(rules, platform, text, kinds, hasLink) {
   const r = rules.rules[platform];
   const label = rules.labels[platform];

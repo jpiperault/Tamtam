@@ -98,12 +98,12 @@ async def next_slots(project_id: int, request: Request, count: int = 1, user=Dep
 
 # --- Médias
 
-MEDIA_COLS = "id, project_id, token, ext, filename, mime, kind, size, width, height, duration_s, created_at"
+MEDIA_COLS = "id, project_id, token, ext, filename, mime, kind, size, width, height, duration_s, created_at, ai_music"
 
 
 def media_out(m: dict) -> dict:
     return {**{k: m[k] for k in ("id", "project_id", "filename", "mime", "kind", "size", "width", "height",
-                                 "duration_s", "created_at")}, "url": f"/m/{m['token']}{m['ext']}"}
+                                 "duration_s", "created_at", "ai_music")}, "url": f"/m/{m['token']}{m['ext']}"}
 
 
 @router.get("/projects/{project_id}/media")

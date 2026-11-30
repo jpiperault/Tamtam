@@ -129,6 +129,14 @@ async def claim(pool) -> dict | None:
         return row
 
 
+def has_ai_music(v: dict, sources: set[int]) -> bool:
+    """Musique composée par une IA : le morceau choisi, ou celui d'une vidéo source dont on garde le son."""
+    if v["music"] and v["music"]["license"] == "ai":
+        return True
+    heard = {s["media"] for s in v["scenario"]["scenes"] if s.get("sound")}
+    return any(m["media_id"] in sources for k, m in v["media"].items() if k in heard)
+
+
 async def render_one(app, v: dict) -> None:
     pool, data_dir = app.state.pool, app.state.settings.data_dir
     work = Path(tempfile.mkdtemp(prefix="tamtam-video-"))
@@ -138,9 +146,11 @@ async def render_one(app, v: dict) -> None:
             cur = await conn.execute("SELECT p.name, p.color, m.token, m.ext FROM projects p LEFT JOIN media m "
                                      "ON m.id=%s AND m.project_id=p.id WHERE p.id=%s", (v["logo_id"], v["project_id"]))
             p = await cur.fetchone()
-            cur = await conn.execute("SELECT id, token, ext FROM media WHERE project_id=%s AND id = ANY(%s)",
+            cur = await conn.execute("SELECT id, token, ext, ai_music FROM media WHERE project_id=%s AND id = ANY(%s)",
                                      (v["project_id"], [m["media_id"] for m in v["media"].values()]))
-            files = {r["id"]: r["token"] + r["ext"] for r in await cur.fetchall()}
+            rows = await cur.fetchall()
+            files = {r["id"]: r["token"] + r["ext"] for r in rows}
+            ai_music = has_ai_music(v, {r["id"] for r in rows if r["ai_music"]})
             music = v["music"]
             if music:
                 cur = await conn.execute("SELECT token FROM music WHERE id=%s", (music["id"],))
@@ -165,6 +175,7 @@ async def render_one(app, v: dict) -> None:
                            "folder": str(media_mod.media_dir(data_dir)), "out": str(out),
                            "music": music}, work, progress)
         info = await asyncio.to_thread(media_mod.store, out, data_dir)
+        info["ai_music"] = ai_music
     except (JobError, media_mod.MediaError) as exc:
         error = str(exc)
     except Exception:  # noqa: BLE001 - un rendu raté ne doit pas arrêter la file
@@ -195,9 +206,10 @@ async def _finish(pool, v: dict, info: dict | None, error: str) -> bool:
             # L'ancien rendu reste dans la médiathèque : un post l'utilise peut-être.
             cur = await conn.execute(
                 "INSERT INTO media(project_id, token, ext, filename, mime, kind, size, width, height, duration_s, "
-                "created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                "created_by, ai_music) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
                 (v["project_id"], info["token"], info["ext"], f"video-promo-{v['id']}.mp4", info["mime"],
-                 info["kind"], info["size"], info["width"], info["height"], info["duration_s"], v["created_by"]))
+                 info["kind"], info["size"], info["width"], info["height"], info["duration_s"], v["created_by"],
+                 info["ai_music"]))
             rid = (await cur.fetchone())["id"]
             await conn.execute("UPDATE videos SET status='done', error='', progress=100, result_id=%s WHERE id=%s",
                                (rid, v["id"]))

@@ -92,6 +92,26 @@ def _chunks(size: int) -> tuple[int, int]:
     return CHUNK, size // CHUNK  # le dernier morceau absorbe le reste (jusqu'à 128 Mo permis)
 
 
+# Mention ajoutée quand la musique est composée par une IA : TikTok demande de l'indiquer clairement.
+MUSIC_NOTES = {"fr": "Musique créée avec une IA", "en": "AI-generated music", "es": "Música creada con IA",
+               "de": "Mit KI erstellte Musik", "it": "Musica creata con l'IA", "pt": "Música criada com IA",
+               "nl": "Muziek gemaakt met AI", "pl": "Muzyka stworzona przez AI", "ja": "AIで作成した音楽",
+               "zh": "AI生成音乐"}
+
+
+def full_text(text: str, opts: dict, ai_music: bool, *languages: str | None) -> str:
+    """Texte publié. La mention est celle choisie pour ce post (vide = aucune), sinon celle de la première langue connue."""
+    if not ai_music:
+        return text
+    note = opts.get("music_note")
+    if note is None:
+        note = MUSIC_NOTES[next((x for x in languages if x in MUSIC_NOTES), "fr")]
+    note = note.strip()
+    if not note or note in text:
+        return text
+    return f"{text.rstrip()}\n\n{note}" if text.strip() else note
+
+
 def post_settings(opts: dict, info: dict, is_video: bool) -> dict:
     """Réglages envoyés à TikTok, à partir des choix faits dans Tamtam pour ce post (jamais de valeur par défaut)."""
     privacy = opts.get("privacy_level") or ""
@@ -110,6 +130,9 @@ def post_settings(opts: dict, info: dict, is_video: bool) -> dict:
     if is_video:
         out["disable_duet"] = not opts.get("allow_duet") or bool(info.get("duet_disabled"))
         out["disable_stitch"] = not opts.get("allow_stitch") or bool(info.get("stitch_disabled"))
+    else:
+        # Jamais sans l'avoir demandé : la musique choisie par TikTok peut être interdite pour une promotion.
+        out["auto_add_music"] = bool(opts.get("auto_music"))
     return out
 
 
@@ -144,8 +167,7 @@ async def publish(account: dict, content: Content) -> Result:
                     if r.status_code not in (200, 201, 206):
                         raise PublishError(f"TikTok : envoi de la vidéo refusé (HTTP {r.status_code}).", retry=True)
         elif images:
-            body = {"post_info": {"title": content.text[:90], "description": content.text[:4000], **settings,
-                                  "auto_add_music": True},
+            body = {"post_info": {"title": content.text[:90], "description": content.text[:4000], **settings},
                     "source_info": {"source": "PULL_FROM_URL", "photo_cover_index": 0,
                                     "photo_images": [m.url for m in images]},
                     "post_mode": "DIRECT_POST", "media_type": "PHOTO"}
