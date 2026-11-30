@@ -51,6 +51,40 @@ Si un bouton « Connecter » est grisé, l'application de ce réseau n'est pas e
 - **Quand** : « Maintenant », « Programmer » (date et heure au choix) ou **« Prochain créneau »** : le post prend le
   premier créneau libre du projet (voir ci-dessous), affiché sous les boutons.
 
+### Préparer plusieurs posts en parallèle
+
+Vous n'avez pas besoin de finir un post pour en commencer un autre :
+
+1. Écrivez un post. Tamtam l'**enregistre tout seul en brouillon** quand vous arrêtez d'écrire, et quand vous passez à
+   une autre page de Tamtam. « Brouillon enregistré » s'affiche en haut. Ouvrir un post vide ou dupliquer un post ne
+   crée rien tant que vous ne changez rien.
+2. Demandez un texte à Claude ou une vidéo, si vous voulez. Les deux continuent en arrière-plan.
+3. Cliquez sur **Autre post** et préparez le suivant. Le bandeau montre vos autres posts : cliquez sur l'un d'eux pour
+   y revenir.
+
+La page **En préparation** montre tous les brouillons du projet, avec leur état : « Claude rédige… », « Texte de Claude
+à relire », « Vidéo : 40 % », « Vidéo en attente (2 avant) »… Un post en plusieurs langues n'y figure qu'une fois.
+
+- **Rien n'est publié tout seul.** L'enregistrement automatique ne touche qu'aux brouillons. Un post déjà programmé ou
+  à valider ne change que si vous l'enregistrez avec un bouton. Le choix « Maintenant » ou « Prochain créneau » n'est
+  pas gardé dans un brouillon : choisissez-le à la fin.
+- **Texte de Claude** : la proposition attend dans son post. Votre texte ne change que si vous l'utilisez. Claude
+  traite deux demandes à la fois, et jusqu'à 20 demandes peuvent être en cours ou en attente. Une demande annulée
+  pendant que Claude rédige compte quand même. Un post programmé ou publié perd sa proposition.
+- **Vidéo** : elle s'ajoute à son post dès qu'elle est prête, même si vous écrivez dedans à ce moment-là. Les langues
+  qui ont les mêmes médias que l'original la reçoivent aussi. Décochez la case dans « Créer une vidéo » pour ne pas
+  l'ajouter. Si le post contient déjà une autre vidéo ou n'est plus un brouillon, elle reste dans la médiathèque et
+  Tamtam vous l'indique. « Refaire la vidéo » remplace l'ancienne si elle est encore dans le post.
+- **Vidéos en attente** : Tamtam en fabrique une à la fois, et 20 au plus peuvent attendre leur tour.
+- **Post modifié ailleurs** (autre onglet, appli Android, autre personne) : Tamtam arrête l'enregistrement et vous
+  demande s'il faut recharger le post ou garder votre version. Si le post a été programmé entre-temps, vous pouvez
+  seulement le recharger : copiez d'abord votre texte si vous voulez le garder.
+- **Changer de projet** : votre post reste dans son projet et un post vide s'ouvre dans l'autre.
+- Si « Pas enregistré » s'affiche, n'allez pas sur une autre page avant d'avoir corrigé le problème indiqué. Si Tamtam
+  ne répond pas, il réessaie tout seul.
+- Si Tamtam redémarre, les demandes à Claude et la vidéo en cours de fabrication sont interrompues : relancez-les. Les
+  vidéos en attente restent dans la file.
+
 ### Créneaux de publication
 
 Dans **Projets → Créneaux**, choisissez les jours et heures où vos posts partent, par exemple « mardi 18:30, jeudi
@@ -165,7 +199,8 @@ Reels ou Shorts à partir de vos captures et de vos vidéos.
    (seconde de départ), la position du texte, le son et le style (Punch, Clair ou Néon).
 5. Cliquez sur **Fabriquer la vidéo**. Cela prend plusieurs minutes. Vous pouvez continuer votre post ou fermer la
    page : la fabrication continue. Les vidéos sont fabriquées une par une.
-6. Regardez la vidéo, puis cliquez sur **Ajouter au post**. Elle est aussi rangée dans la médiathèque.
+6. La vidéo s'ajoute toute seule au brouillon (voir « Préparer plusieurs posts en parallèle »). Sinon, cliquez sur
+   **Ajouter au post**. Elle est aussi rangée dans la médiathèque. Regardez-la en entier avant de publier.
 
 Bon à savoir :
 

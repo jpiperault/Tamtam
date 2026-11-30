@@ -1,5 +1,27 @@
 # Journal
 
+## 1.15.0 — 30 novembre 2026
+
+- **Plusieurs posts en parallèle** : chaque post est enregistré automatiquement en brouillon. Un bandeau dans l'écran
+  de rédaction et la page **En préparation** permettent de passer de l'un à l'autre et de voir où en est chacun.
+- **Textes de Claude en arrière-plan** (deux demandes à la fois, les autres attendent). La proposition est gardée avec
+  son post et ne remplace jamais le texte sans accord.
+- **Chaque vidéo s'ajoute à son post** dès qu'elle est prête, avec le crédit de la musique si la licence l'exige. Une
+  seule vidéo est fabriquée à la fois ; 20 peuvent attendre, au lieu de 5.
+- **Protections** : l'enregistrement automatique ne touche qu'aux brouillons. Le site n'écrase plus un post modifié
+  ailleurs : il demande quoi faire. L'appli Android continue comme avant.
+- Changement de projet pendant la rédaction : le texte reste dans son projet, au lieu de suivre dans l'autre.
+- Technique : migration 0018 (`post_tasks`, `post_attachments`, `videos.post_id`), `attach.py`, `api/preparation.py`,
+  `web/src/useAutosave.js`, champs facultatifs `auto` et `base_updated_at`. Les enregistrements et la reprise des
+  vidéos ajoutées passent par une seule file. `/ai/draft` reste en place pour l'appli Android.
+
+Vérifié : 94 tests (brouillon jamais déprogrammé ni écrasé, deux demandes à Claude à la fois, annulation, post supprimé,
+redémarrage, vidéo ajoutée à chaque langue concernée, remplacée, refusée ou gardée si l'ajout échoue) et 37 contrôles
+dans le navigateur en mode simulation. Deux vraies vidéos ont été fabriquées pour deux posts ; chacune a rejoint le
+sien, dont un où le texte changeait sans arrêt (137 ajouts). Les 29 contrôles sans vidéo ont été relancés après une
+dernière correction d'affichage. **Pas encore vérifié** : vrai Claude, vrais réseaux, vraie appli Android, Hangar,
+coupure du réseau pendant l'écriture, traduction terminée après avoir quitté l'écran.
+
 ## 1.14.1 — 30 novembre 2026
 
 - **Photos TikTok sans musique automatique** : jusqu'ici, Tamtam demandait toujours à TikTok d'en ajouter une, et elle

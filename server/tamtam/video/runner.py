@@ -12,7 +12,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from .. import log, media as media_mod
+from .. import attach, log, media as media_mod
 from . import clips, music as music_mod
 
 _log = log.get("video")
@@ -196,6 +196,8 @@ async def render_one(app, v: dict) -> None:
 async def _finish(pool, v: dict, info: dict | None, error: str) -> bool:
     """Enregistre le résultat. Faux si la vidéo a été supprimée pendant le rendu (avec son projet)."""
     async with pool.connection() as conn:
+        # Le post avant la vidéo : même ordre que la suppression d'un post.
+        posts = await attach.lock_posts(conn, v["post_id"]) if info and v["post_id"] else []
         cur = await conn.execute("SELECT id FROM videos WHERE id=%s FOR UPDATE", (v["id"],))
         if not await cur.fetchone():
             return False
@@ -211,8 +213,17 @@ async def _finish(pool, v: dict, info: dict | None, error: str) -> bool:
                  info["kind"], info["size"], info["width"], info["height"], info["duration_s"], v["created_by"],
                  info["ai_music"]))
             rid = (await cur.fetchone())["id"]
-            await conn.execute("UPDATE videos SET status='done', error='', progress=100, result_id=%s WHERE id=%s",
-                               (rid, v["id"]))
+            note = ""
+            if v["post_id"]:
+                try:
+                    async with conn.transaction():
+                        note = await attach.attach(conn, posts, v["post_id"], rid, v["result_id"],
+                                                   music_mod.credit(v["music"]))
+                except Exception:  # noqa: BLE001 - la vidéo fabriquée est gardée dans tous les cas
+                    _log.exception("vidéo %s : ajout au post %s impossible", v["id"], v["post_id"])
+                    note = "Vidéo prête, mais pas ajoutée : ajoutez-la depuis « Créer une vidéo »."
+            await conn.execute("UPDATE videos SET status='done', error='', progress=100, result_id=%s, attach_note=%s "
+                               "WHERE id=%s", (rid, note, v["id"]))
         await conn.commit()
         return True
 

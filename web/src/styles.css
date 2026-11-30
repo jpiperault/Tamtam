@@ -272,3 +272,12 @@ fieldset.plain { display: contents; border: 0; margin: 0; padding: 0; min-width:
 .langs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .lang { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: none; color: inherit; font-weight: 600; }
 .lang[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+
+/* Posts préparés en parallèle */
+.prep-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.prep-tab { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; min-width: 0; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: inherit; text-decoration: none; font-size: 13px; }
+.prep-tab > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.prep-tab .chip { flex: none; }
+.prep-media { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; flex: none; }
+.vid-wait { cursor: default; text-align: center; }
+#autosave[data-state="error"], #autosave[data-state="conflict"] { color: var(--bad); font-weight: 600; }

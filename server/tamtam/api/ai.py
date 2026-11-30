@@ -48,54 +48,71 @@ class DraftIn(BaseModel):
     language: str = Field(default="", max_length=5)                     # vide : langue de la consigne
 
 
-@router.post("/ai/draft")
-async def make_draft(body: DraftIn, request: Request, user=Depends(current_user), conn=Depends(get_conn)):
+def _draft_platforms(body: DraftIn) -> list[str]:
+    return [p for p in PLATFORMS if p in body.platforms]
+
+
+async def check_draft(app, conn, body: DraftIn, waiting: int = 0) -> tuple[dict, dict]:
+    """(projet, réglages de Claude). waiting : demandes déjà en attente, comptées dans la limite du jour."""
     project = await project_or_404(conn, body.project_id)
-    platforms = [p for p in PLATFORMS if p in body.platforms]
-    if not platforms:
+    if not _draft_platforms(body):
         raise HTTPException(422, "choisissez au moins un compte avant de demander à Claude")
     if not body.instructions.strip() and not body.current_text.strip():
         raise HTTPException(422, "dites à Claude ce que vous voulez annoncer, ou écrivez un premier jet à améliorer")
     if body.language and body.language not in ai.LANGUAGES:
         raise HTTPException(422, "langue non prise en charge")
+    s = await _settings(conn)
+    if not s["api_key_enc"]:
+        if not app.state.settings.simulation:
+            raise HTTPException(409, "Claude n'est pas configuré : un administrateur doit saisir la clé API dans "
+                                     "Administration")
+    elif await _used_today(conn) + waiting >= s["daily_limit"]:
+        raise HTTPException(429, f"limite de {s['daily_limit']} rédactions par jour atteinte (réglable dans "
+                                 "Administration)")
+    return project, s
+
+
+async def run_draft(app, conn, user_id: int, body: DraftIn) -> dict:
+    """Appelle Claude et renvoie la proposition. Rien n'est enregistré dans le post."""
+    project, s = await check_draft(app, conn, body)
+    platforms = _draft_platforms(body)
     kinds = [k for k in body.media_kinds if k in ("image", "video")]
     shown = []
     if body.media_ids:
         rows = {r["id"]: r for r in await fetchall(conn, "SELECT id, kind, token, ext FROM media WHERE project_id=%s "
                                                           "AND id = ANY(%s)", (project["id"], body.media_ids))}
-        data_dir = request.app.state.settings.data_dir
+        data_dir = app.state.settings.data_dir
         shown = [{"kind": rows[i]["kind"], "path": str(media_mod.path_for(data_dir, rows[i]["token"], rows[i]["ext"]))}
                  for i in dict.fromkeys(body.media_ids) if i in rows]
-    s = await _settings(conn)
     if not s["api_key_enc"]:
-        if not request.app.state.settings.simulation:
-            raise HTTPException(409, "Claude n'est pas configuré : un administrateur doit saisir la clé API dans "
-                                     "Administration")
         d = ai.simulated_draft(project, body.instructions, body.current_text, platforms)
         if shown:
             d.note += f" {len(shown)} média(s) auraient été montrés à Claude."
     else:
-        if await _used_today(conn) >= s["daily_limit"]:
-            raise HTTPException(429, f"limite de {s['daily_limit']} rédactions par jour atteinte (réglable dans "
-                                     "Administration)")
         await conn.commit()  # ne pas garder de transaction ouverte pendant l'appel à Claude
-        key = request.app.state.vault.open(s["api_key_enc"])
+        key = app.state.vault.open(s["api_key_enc"])
         try:
             d = await ai.draft(key, s["model"], project, body.instructions, body.current_text, body.tone, platforms,
                                body.has_link, kinds, shown, body.language)
         except ai.AIError as exc:
             await conn.execute("INSERT INTO ai_calls(user_id, project_id, model, ok) VALUES (%s,%s,%s,false)",
-                               (user["id"], project["id"], s["model"]))
+                               (user_id, project["id"], s["model"]))
             await conn.commit()
             raise HTTPException(502, str(exc)) from exc
         await conn.execute("INSERT INTO ai_calls(user_id, project_id, model, input_tokens, output_tokens) "
-                           "VALUES (%s,%s,%s,%s,%s)", (user["id"], project["id"], d.model, d.input_tokens,
+                           "VALUES (%s,%s,%s,%s,%s)", (user_id, project["id"], d.model, d.input_tokens,
                                                          d.output_tokens))
         await conn.commit()
         _log.info("rédaction Claude : projet %s, %s réseau(x), %s+%s jetons", project["id"], len(platforms),
                   d.input_tokens, d.output_tokens)
     return {"common": d.common, "versions": d.versions, "note": d.note, "model": d.model,
             "too_long": [p for p, t in d.versions.items() if ai.too_long(p, t, body.has_link)]}
+
+
+@router.post("/ai/draft")
+async def make_draft(body: DraftIn, request: Request, user=Depends(current_user), conn=Depends(get_conn)):
+    """Réponse directe, pour l'appli Android. Le site passe par /posts/{id}/claude (preparation.py)."""
+    return await run_draft(request.app, conn, user["id"], body)
 
 
 class CampaignIn(BaseModel):

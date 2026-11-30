@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -696,3 +697,219 @@ def test_compose_api(client, project, monkeypatch):  # noqa: F811
     client.cookies.clear()
     assert client.get("/api/v1/music/drafts").status_code == 401 and client.post(url, json=body).status_code == 401
     client.cookies.update(cookies)
+
+
+# --- 1.15 : posts préparés en parallèle
+
+@db
+def test_autosave_guard(client, project):  # noqa: F811
+    """L'enregistrement automatique ne déprogramme rien et n'écrase pas un changement fait ailleurs."""
+    pid = project["id"]
+    base = {"project_id": pid, "body": "Un", "link_url": "htt", "auto": True, "mode": "now"}
+    post = ok(client.post("/api/v1/posts", json=base), 201)
+    assert post["status"] == "draft"
+    url = f"/api/v1/posts/{post['id']}"
+    p2 = ok(client.put(url, json={**base, "body": "Deux", "base_updated_at": post["updated_at"]}))
+    assert p2["body"] == "Deux" and p2["updated_at"] != post["updated_at"]
+    r = client.put(url, json={**base, "body": "Vieux", "base_updated_at": post["updated_at"]})
+    assert r.status_code == 409 and "ailleurs" in r.json()["detail"]
+    assert client.put(url, json={**base, "auto": False, "mode": "draft"}).status_code == 422     # lien contrôlé au bouton
+    p3 = ok(client.put(url, json={"project_id": pid, "body": "Android"}))       # sans base : comme avant
+
+    async def schedule():
+        async with client.app_ref.state.pool.connection() as conn:
+            await conn.execute("UPDATE posts SET status='scheduled', scheduled_at=now() + interval '1 year' WHERE id=%s",
+                               (post["id"],))
+            await conn.commit()
+
+    client.portal.call(schedule)
+    assert client.put(url, json={**base, "base_updated_at": p3["updated_at"]}).status_code == 409
+    assert ok(client.get(url))["status"] == "scheduled"
+
+    # Plusieurs langues : mêmes règles, et un refus n'enregistre rien.
+    def v(lang, **kw):
+        return {"project_id": pid, "language": lang, "body": lang, "mode": "now", **kw}
+
+    g = ok(client.post("/api/v1/post-groups", json={"project_id": pid, "auto": True,
+                                                    "versions": [v("fr", original=True), v("en")]}))
+    fr, en = g["posts"]
+    assert fr["status"] == en["status"] == "draft"
+    body = {"project_id": pid, "group_id": g["group_id"], "auto": True}
+    r = client.post("/api/v1/post-groups", json={**body, "versions": [
+        v("fr", original=True, id=fr["id"], body="nouveau", base_updated_at=fr["updated_at"]),
+        v("en", id=en["id"], base_updated_at=fr["created_at"].replace("20", "19", 1))]})
+    assert r.status_code == 409 and ok(client.get(f"/api/v1/posts/{fr['id']}"))["body"] == "fr"
+    ok(client.post("/api/v1/post-groups", json={**body, "remove": [en["id"]]}))
+    for i in (post["id"], fr["id"]):
+        ok(client.delete(f"/api/v1/posts/{i}"))
+
+
+@db
+def test_claude_background(client, project, monkeypatch):  # noqa: F811
+    from tamtam.api import preparation as prep
+
+    pid, app = project["id"], client.app_ref
+    posts = [ok(client.post("/api/v1/posts", json={"project_id": pid, "body": f"Post {n}"}), 201) for n in range(4)]
+    ids = [p["id"] for p in posts]
+    body = {"project_id": pid, "instructions": "La version 2", "platforms": ["x"]}
+    state = {"now": 0, "max": 0, "go": False}
+
+    async def slow(_app, _conn, _user, b):
+        state["now"] += 1
+        state["max"] = max(state["max"], state["now"])
+        while not state["go"]:
+            await asyncio.sleep(0.02)
+        state["now"] -= 1
+        if b.instructions == "panne":
+            raise prep.HTTPException(502, "Claude ne répond pas")
+        return {"common": "Proposition", "versions": {}, "note": "", "too_long": []}
+
+    monkeypatch.setattr(prep, "run_draft", slow)
+
+    def task(i):
+        t = ok(client.get(f"/api/v1/posts/{i}/preparation"))["tasks"]
+        return t[0] if t else None
+
+    def wait(check):
+        for _ in range(200):
+            if check():
+                return
+            time.sleep(0.02)
+        raise AssertionError("trop long")
+
+    assert client.post(f"/api/v1/posts/{ids[0]}/claude", json={**body, "instructions": ""}).status_code == 422
+    for n, i in enumerate(ids):
+        ok(client.post(f"/api/v1/posts/{i}/claude", json={**body, "instructions": "panne" if n == 1 else "ok"}), 202)
+    assert client.post(f"/api/v1/posts/{ids[0]}/claude", json=body).status_code == 409
+    wait(lambda: state["now"] == prep.PARALLEL)
+    assert [task(i)["status"] for i in ids] == ["running", "running", "queued", "queued"]
+    entry = next(e for e in ok(client.get(f"/api/v1/preparation?project_id={pid}")) if e["id"] == ids[2])
+    assert entry["text"] == "Post 2" and entry["tasks"][0]["status"] == "queued" and "result" not in entry["tasks"][0]
+    ok(client.delete(f"/api/v1/post-tasks/{task(ids[2])['id']}"))       # annulée avant son tour
+    ok(client.delete(f"/api/v1/posts/{ids[3]}"))                        # post supprimé pendant l'attente
+    state["go"] = True
+    wait(lambda: not prep.tasks)
+    assert state["max"] == prep.PARALLEL and task(ids[2]) is None
+    assert task(ids[0])["status"] == "done" and task(ids[0])["result"]["common"] == "Proposition"
+    assert task(ids[1])["status"] == "error" and "ne répond pas" in task(ids[1])["error"]
+    assert ok(client.get(f"/api/v1/posts/{ids[0]}"))["body"] == "Post 0"       # jamais appliquée toute seule
+
+    # Redémarrage : la demande coupée est signalée, pas relancée.
+    async def sql(q, *args):
+        async with app.state.pool.connection() as conn:
+            await conn.execute(q, args)
+            await conn.commit()
+
+    client.portal.call(sql, "UPDATE post_tasks SET status='running' WHERE post_id=%s", ids[0])
+    client.portal.call(prep.reset_interrupted, app.state.pool)
+    assert "redémarrage" in task(ids[0])["error"]
+    monkeypatch.setattr(prep, "MAX_ACTIVE", 0)
+    assert client.post(f"/api/v1/posts/{ids[0]}/claude", json=body).status_code == 429
+    for i in ids[:3]:
+        ok(client.delete(f"/api/v1/posts/{i}"))
+    assert client.get(f"/api/v1/posts/{ids[0]}/preparation").status_code == 404
+
+
+@db
+@tools
+def test_video_attached_to_post(client, project, files, monkeypatch):  # noqa: F811
+    """Chaque vidéo rejoint le brouillon pour lequel elle a été demandée, dans toutes les langues qui le suivent."""
+    pid, app = project["id"], client.app_ref
+    if runner.unavailable():
+        pytest.skip(runner.unavailable())
+    src = upload(client, pid, "jeu.mp4", (files / "jeu.mp4").read_bytes())
+    img = upload(client, pid, "capture.png", png_bytes())
+    credit = "Musique : « Nuit » de Ada, licence CC BY, https://exemple.test"
+
+    def v(lang, body, media=(img["id"],), **kw):
+        return {"project_id": pid, "language": lang, "body": body, "media_ids": list(media), **kw}
+
+    g = ok(client.post("/api/v1/post-groups", json={"project_id": pid, "versions": [
+        v("fr", "Bonjour", original=True), v("en", "Hello"), v("es", ""), v("de", "Hallo", media=())]}))
+    by = {p["language"]: p for p in g["posts"]}
+    other = ok(client.post("/api/v1/posts", json={"project_id": pid, "body": "Autre"}), 201)
+
+    async def job(request, *_a):
+        shutil.copy(files / "jeu.mp4", request["out"])
+
+    async def work():
+        await runner.render_one(app, await runner.claim(app.state.pool))
+
+    monkeypatch.setattr(runner, "run_job", job)
+    monkeypatch.setattr(mu, "credit", lambda m: credit)
+    vids = ok(client.post(f"/api/v1/projects/{pid}/videos", json={"mode": "types", "media_ids": [src["id"]],
+                                                                 "music": False}), 201)["videos"]
+
+    def render(n, post_id, code=202):
+        return client.post(f"/api/v1/videos/{vids[n]['id']}/render", json={"post_id": post_id}).status_code == code
+
+    def get(i):
+        return ok(client.get(f"/api/v1/posts/{i}"))
+
+    def prep(i):
+        return ok(client.get(f"/api/v1/posts/{i}/preparation"))
+
+    # Deux posts attendent leur vidéo en même temps ; chacun reçoit la sienne.
+    assert render(0, 999999, 409) and render(0, by["fr"]["id"]) and render(1, other["id"])
+    assert [x["ahead"] for x in prep(other["id"])["videos"]] == [1]
+    client.portal.call(work)
+    client.portal.call(work)
+    assert [m["kind"] for m in get(other["id"])["media"]] == ["video"]
+    r = prep(by["fr"]["id"])
+    added = {a["post_id"]: a for a in r["attachments"]}
+    assert set(added) == {by[x]["id"] for x in ("fr", "en", "es")}
+    for lang in ("fr", "en", "es"):
+        p, a = get(by[lang]["id"]), added[by[lang]["id"]]
+        assert [m["id"] for m in p["media"]] == [img["id"], a["media_id"]] and a["main"] == (lang == "fr")
+        assert (a["before_at"], a["after_at"]) == (by[lang]["updated_at"], p["updated_at"])
+        assert not p["translation_stale"] and (credit in p["body"]) == (lang != "es")
+    assert get(by["de"]["id"])["media"] == [] and not get(by["de"]["id"])["translation_stale"]
+
+    # Refaire la vidéo remplace l'ancienne ; une autre vidéo n'est pas ajoutée, et Tamtam dit pourquoi.
+    first = added[by["fr"]["id"]]["media_id"]
+    assert render(0, by["fr"]["id"])
+    client.portal.call(work)
+    media = [m["id"] for m in get(by["fr"]["id"])["media"]]
+    assert len(media) == 2 and first not in media and get(by["fr"]["id"])["body"].count(credit) == 1
+    assert prep(by["fr"]["id"])["attachments"][-1]["replaced_id"] == first
+    assert render(2, by["fr"]["id"])
+    client.portal.call(work)
+    assert [m["id"] for m in get(by["fr"]["id"])["media"]] == media
+    assert any("déjà une vidéo" in x["attach_note"] for x in prep(by["fr"]["id"])["videos"])
+
+    # Post programmé pendant la fabrication : il ne change pas. Post supprimé : la vidéo reste dans la médiathèque.
+    assert render(2, other["id"])
+
+    async def schedule():
+        async with app.state.pool.connection() as conn:
+            await conn.execute("UPDATE posts SET status='scheduled', scheduled_at=now() + interval '1 year' WHERE id=%s",
+                               (other["id"],))
+            await conn.commit()
+
+    before = [m["id"] for m in get(other["id"])["media"]]
+    client.portal.call(schedule)
+    assert any(e["id"] == other["id"] for e in ok(client.get(f"/api/v1/preparation?project_id={pid}")))
+    client.portal.call(work)
+    assert [m["id"] for m in get(other["id"])["media"]] == before
+    assert any("plus un brouillon" in x["attach_note"] for x in prep(other["id"])["videos"])
+    assert render(2, other["id"], 409) and render(2, by["de"]["id"])
+    ok(client.delete(f"/api/v1/posts/{by['de']['id']}"))
+    client.portal.call(work)
+    done = next(x for x in ok(client.get(f"/api/v1/projects/{pid}/videos")) if x["id"] == vids[2]["id"])
+    assert done["status"] == "done" and done["result"] and done["post_id"] is None
+
+    # Si l'ajout échoue, la vidéo est quand même gardée.
+    async def broken(*_a):
+        raise RuntimeError("panne de test")
+
+    monkeypatch.setattr(runner.attach, "attach", broken)
+    assert render(2, by["fr"]["id"])
+    client.portal.call(work)
+    x = next(x for x in prep(by["fr"]["id"])["videos"] if x["id"] == vids[2]["id"])
+    assert x["status"] == "done" and "pas ajoutée" in x["attach_note"]
+
+    # La page regroupe les langues d'un même post.
+    e = next(e for e in ok(client.get(f"/api/v1/preparation?project_id={pid}")) if e["group_id"] == g["group_id"])
+    assert e["id"] == by["fr"]["id"] and [p["language"] for p in e["posts"]] == ["fr", "en", "es"]
+    for i in [other["id"], *(by[x]["id"] for x in ("fr", "en", "es"))]:
+        ok(client.delete(f"/api/v1/posts/{i}"))

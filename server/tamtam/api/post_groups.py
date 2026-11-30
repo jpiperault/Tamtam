@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from ..ai import LANGUAGES
 from .common import current_user, fetchall, fetchone, get_conn, project_or_404
-from .posts import (EDITABLE, PostIn, _needs_review, _post_full, _review_alert, _sched, _validate, _write,
+from .posts import (EDITABLE, PostIn, check_base, _needs_review, _post_full, _review_alert, _sched, _validate, _write,
                     content_hash, insert_post, update_post_row)
 
 router = APIRouter()
@@ -29,6 +29,7 @@ class GroupIn(BaseModel):
     group_id: int | None = None
     versions: list[VersionIn] = Field(default_factory=list, max_length=MAX_VERSIONS)   # versions à enregistrer
     remove: list[int] = Field(default_factory=list, max_length=MAX_VERSIONS)           # versions à supprimer
+    auto: bool = False                          # enregistrement automatique : brouillons seulement
 
 
 def _label(code: str) -> str:
@@ -76,6 +77,13 @@ async def save_group(body: GroupIn, request: Request, user=Depends(current_user)
     _check(body)
     project = await project_or_404(conn, body.project_id)
     rows = await _lock(conn, body)
+    for v in body.versions:
+        if body.auto:
+            v.auto, v.mode = True, "draft"
+        if v.id:
+            check_base(rows[v.id], v)
+    if body.auto and any(rows[i]["status"] != "draft" for i in body.remove):
+        raise HTTPException(409, "une langue à retirer n'est plus un brouillon")
     if body.remove:
         await conn.execute("DELETE FROM posts WHERE id = ANY(%s)", (body.remove,))
     group_id = body.group_id or (await fetchone(conn, "SELECT nextval('post_groups_seq') AS n"))["n"]

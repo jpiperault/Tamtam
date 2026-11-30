@@ -17,10 +17,11 @@ from .projects import MEDIA_COLS, media_out
 router = APIRouter()
 _log = log.get("api.videos")
 MAX_MEDIA = 12
-MAX_QUEUED = 5
+MAX_QUEUED = 20
 ACTIVE = ("queued", "rendering")
 MAX_SONGS = 60      # morceaux présentés à Claude
-COLS = "id, project_id, scenario, media, logo_id, source, notes, status, progress, error, result_id, created_at, music"
+COLS = "id, project_id, scenario, media, logo_id, source, notes, status, progress, error, result_id, created_at, " \
+       "music, post_id, attach_note"
 
 
 def video_out(v: dict, result: dict | None = None) -> dict:
@@ -225,11 +226,22 @@ async def set_music(video_id: int, body: VideoMusicIn, user=Depends(current_user
     return out
 
 
+class RenderIn(BaseModel):
+    post_id: int | None = None      # brouillon auquel ajouter la vidéo quand elle sera prête
+
+
 @router.post("/videos/{video_id}/render", status_code=202)
-async def start_render(video_id: int, user=Depends(current_user), conn=Depends(get_conn)):
+async def start_render(video_id: int, body: RenderIn | None = None, user=Depends(current_user), conn=Depends(get_conn)):
     if reason := runner.unavailable():
         raise HTTPException(409, reason)
+    post_id = body.post_id if body else None
+    if post_id:      # verrou pris avant celui de la vidéo, comme quand on supprime un post
+        post = await fetchone(conn, "SELECT project_id, status FROM posts WHERE id=%s FOR KEY SHARE", (post_id,))
+        if not post or post["status"] != "draft":
+            raise HTTPException(409, "ce post n'est plus un brouillon : la vidéo ne pourrait pas y être ajoutée")
     v = await _video(conn, video_id)
+    if post_id and post["project_id"] != v["project_id"]:
+        raise HTTPException(422, "ce post est dans un autre projet")
     if v["status"] in ACTIVE:
         raise HTTPException(409, "cette vidéo est déjà en cours de fabrication")
     # Verrou : le morceau ne peut pas être supprimé pendant la mise en file.
@@ -243,8 +255,8 @@ async def start_render(video_id: int, user=Depends(current_user), conn=Depends(g
     except ScenarioError as exc:
         raise HTTPException(422, str(exc)) from exc
     v = await fetchone(conn, "UPDATE videos SET scenario=%s, notes=%s, status='queued', error='', progress=0, "
-                             f"queued_at=now() WHERE id=%s RETURNING {COLS}",
-                       (Jsonb(s.model_dump()), Jsonb(notes or v["notes"]), video_id))
+                             f"queued_at=now(), post_id=%s, attach_note='' WHERE id=%s RETURNING {COLS}",
+                       (Jsonb(s.model_dump()), Jsonb(notes or v["notes"]), post_id, video_id))
     out = await _out(conn, v)
     await conn.commit()
     return out

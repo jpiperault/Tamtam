@@ -1,6 +1,8 @@
 // Versions linguistiques d'un post : un post par langue. La version d'origine sert de modèle aux autres.
 
 export const EDITABLE = ["draft", "scheduled", "review"];
+export const TT_EMPTY = { privacy_level: "", allow_comment: false, allow_duet: false, allow_stitch: false, disclose: false, brand_organic: false, brand_content: false,
+  auto_music: false, music_note: null };
 const YT_EMPTY = { title: "", privacy: "public", made_for_kids: false };
 
 // Champs qui suivent la version d'origine tant qu'on ne les change pas dans une autre langue (null = suit l'origine).
@@ -20,6 +22,8 @@ export function newVersion(fields = {}) {
   return { key: `v${counter}`, id: null, language: "", original: false, status: "", locked: false, scheduledAt: null,
     selected: [], body: "", overrides: {}, ttOpts: {}, ytOpts: {}, mode: "now", when: "", delay: 2,
     baseline: null,     // textes d'origine au moment de la traduction (null : à revoir)
+    base: null,         // updated_at du post enregistré : le serveur refuse d'écraser un changement plus récent
+    sent: null,         // contenu déjà enregistré comme brouillon
     saved: null,        // contenu enregistré, pour ne pas renvoyer une version inchangée
     media: null, link: null, campaign: null, fbShort: null, autoCrop: null, ...fields };
 }
@@ -102,7 +106,7 @@ export function applyTranslation(v, src, items, texts, baseline) {
   return { ...v, body: texts.body || "", overrides, ytOpts, baseline };
 }
 
-export function payload(v, src, accounts, projectId, asDraft, ttEmpty) {
+export function payload(v, src, accounts, projectId, asDraft) {
   const mode = asDraft ? "draft" : v.mode;
   const chosen = accounts.filter((a) => v.selected.includes(a.id));
   const per = (platform, get) => Object.fromEntries(chosen.filter((a) => a.platform === platform).map((a) => [String(a.id), get(a.id)]));
@@ -111,14 +115,14 @@ export function payload(v, src, accounts, projectId, asDraft, ttEmpty) {
     overrides: Object.fromEntries(Object.entries(v.overrides).filter(([k]) => v.selected.includes(Number(k)))),
     link_url: value(v, src, "link").trim(), campaign: value(v, src, "campaign").trim(),
     facebook_short_link: value(v, src, "fbShort"), auto_crop: value(v, src, "autoCrop"), mode,
-    tiktok: per("tiktok", (id) => ({ ...ttEmpty, ...(v.ttOpts[id] || {}) })),
+    tiktok: per("tiktok", (id) => ({ ...TT_EMPTY, ...(v.ttOpts[id] || {}) })),
     youtube: per("youtube", (id) => ({ ...YT_EMPTY, ...ytFor(v, src, id) })),
     scheduled_at: v.mode === "at" && v.when && (mode === "at" || mode === "draft") ? new Date(v.when).toISOString() : null,
   };
 }
 
-export function groupPayload(v, src, accounts, projectId, asDraft, ttEmpty) {
-  return { ...payload(v, src, accounts, projectId, asDraft, ttEmpty), id: v.id, language: v.language,
+export function groupPayload(v, src, accounts, projectId, asDraft) {
+  return { ...payload(v, src, accounts, projectId, asDraft), id: v.id, language: v.language,
     original: v.key === src.key, up_to_date: v.key === src.key || !isStale(v, src),
     delay_hours: v.mode === "after" ? v.delay : null };
 }
@@ -143,5 +147,44 @@ export function tooClose(versions, src) {
     if (ta !== null && tb !== null && Math.abs(ta - tb) < 30 * 60e3 && a.selected.some((id) => b.selected.includes(id)))
       out.push(`${langName(a.language)} et ${langName(b.language)} partent presque en même temps sur un même compte : décalez l'une des deux.`);
   }));
+  return out;
+}
+
+// --- Enregistrement automatique
+
+export const isGrouped = (versions, groupId, removed) => versions.length > 1 || Boolean(groupId) || Boolean(versions[0].language) || removed.length > 0;
+export const autosavable = (v) => !v.locked && (!v.id || v.status === "draft");
+export const hasContent = (versions) => versions.some((v) => !isEmpty(v) || (v.media || []).length || (v.link || "").trim());
+export const snapshot = (v, src, accounts, projectId) => JSON.stringify({ ...groupPayload(v, src, accounts, projectId, true), id: null });
+
+// Musique CC BY : l'auteur doit être cité. Même calcul que `add_credit` dans server/tamtam/attach.py.
+const addCredit = (text, credit) => (text.includes(credit) ? text : `${text.trimEnd()}${text.trim() ? "\n\n" : ""}${credit}`);
+
+// Ajoute le crédit aux versions choisies. Il ne rend pas les traductions « à revoir ».
+export function withCredit(versions, uses, credit) {
+  if (!credit) return versions;
+  const origin = originOf(versions);
+  const next = versions.map((v) => (v.locked || !uses(v) ? v : { ...v, body: addCredit(v.body, credit),
+    overrides: Object.fromEntries(Object.entries(v.overrides).map(([k, t]) => [k, addCredit(t, credit)])) }));
+  const baseline = sourceText(originOf(next));
+  return next.map((v, i) => (v.key === origin.key || isEmpty(versions[i]) || isStale(versions[i], origin) ? v : { ...v, baseline }));
+}
+
+// Reprend les vidéos ajoutées par le serveur, sans toucher au reste de l'écran. Un ajout n'est repris que s'il suit
+// exactement l'état connu du post (base). Renvoie la même liste si rien ne change.
+export function applyAttachments(versions, attachments) {
+  let out = versions;
+  attachments.forEach((a) => {
+    const v = out.find((x) => x.id === a.post_id && x.base === a.before_at);
+    if (!v) return;
+    const files = value(v, originOf(out), "media");
+    const media = files.some((m) => m.id === a.media_id) ? files
+      : files.some((m) => m.id === a.replaced_id) ? files.map((m) => (m.id === a.replaced_id ? a.media : m)) : [...files, a.media];
+    out = out.map((x) => (x.key !== v.key ? x : { ...x, base: a.after_at, ...(a.main ? { media } : {}) }));
+    if (a.main && a.credit) {
+      const same = attachments.filter((b) => b.media_id === a.media_id).map((b) => b.post_id);
+      out = withCredit(out, (x) => x.key === v.key || (same.includes(x.id) && !isEmpty(x)), a.credit);
+    }
+  });
   return out;
 }

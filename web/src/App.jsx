@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { Icon, ToastProvider, useRun } from "./ui.jsx";
 import Login from "./pages/Login.jsx";
 import Composer from "./pages/Composer.jsx";
+import Preparation from "./pages/Preparation.jsx";
 import Campaign from "./pages/Campaign.jsx";
 import Inbox from "./pages/Inbox.jsx";
 import Bio from "./pages/Bio.jsx";
@@ -30,16 +31,17 @@ function readStored() {
 }
 
 function useHash() {
-  const [hash, setHash] = useState(window.location.hash || "#/");
+  // n change à chaque navigation, même vers la même adresse : l'écran de rédaction remplace la sienne sans naviguer.
+  const [state, setState] = useState({ hash: window.location.hash || "#/", n: 0 });
   useEffect(() => {
     const on = () => {
-      setHash(window.location.hash || "#/");
+      setState((s) => ({ hash: window.location.hash || "#/", n: s.n + 1 }));
       window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  return hash;
+  return state;
 }
 
 export function parseHash(hash) {
@@ -51,6 +53,7 @@ export function parseHash(hash) {
 
 const NAV = [
   { href: "#/nouveau", key: "nouveau", label: "Nouveau post", icon: "edit" },
+  { href: "#/preparation", key: "preparation", label: "En préparation", icon: "copy" },
   { href: "#/campagne", key: "campagne", label: "Campagne", icon: "sparkle" },
   { href: "#/", key: "", label: "Publications", icon: "list" },
   { href: "#/boite", key: "boite", label: "Boîte de réception", icon: "chat" },
@@ -124,13 +127,16 @@ function Shell({ section, children }) {
   );
 }
 
-function Router({ route }) {
+function Router({ route, n }) {
+  const { projectId } = useApp();
   const { section, id, params } = route;
   switch (section) {
     case "nouveau":
-      return <Composer key={(id || "") + params.toString()} editId={id ? Number(id) : null}
+      return <Composer key={`${n}:${projectId}`} editId={id ? Number(id) : null}
         copyId={params.get("copy") ? Number(params.get("copy")) : null}
         recycleId={params.get("recycle") ? Number(params.get("recycle")) : null} date={params.get("date")} />;
+    case "preparation":
+      return <Preparation />;
     case "campagne":
       return <Campaign />;
     case "boite":
@@ -161,7 +167,7 @@ function Router({ route }) {
 }
 
 function Authed({ me, setMe }) {
-  const hash = useHash();
+  const { hash, n } = useHash();
   const route = parseHash(hash);
   const [projects, setProjects] = useState(null);
   const [projectId, setProjectIdRaw] = useState(readStored);
@@ -213,7 +219,7 @@ function Authed({ me, setMe }) {
                 Chaque projet a ses propres comptes Instagram, Facebook, X, TikTok, Threads, Bluesky, LinkedIn et YouTube.</p>
               <div><a className="btn primary" href="#/projets">Créer un projet</a></div>
             </div>
-          ) : <Router route={route} />}
+          ) : <Router route={route} n={n} />}
       </Shell>
     </AppCtx.Provider>
   );

@@ -5,8 +5,10 @@ import { cropRatio, fmtDateTime, musicNote, problems, textLength, toLocalInput, 
 import { Chip, Dialog, Icon, Loading, NETWORKS, Net, ORDER, Seg, useRun, useToast } from "../ui.jsx";
 import { LibraryDialog, TranslateBar, VisualDialog, appendSnippet } from "./ComposerTools.jsx";
 import { VideoDialog } from "./VideoDialog.jsx";
-import { EDITABLE, FOLLOW, FOLLOW_LABELS, addLanguage, applyTranslation, groupPayload, isEmpty, isStale, langName, newVersion,
-  originOf, payload, sourceText, timeOf, toTranslate, tooClose, translationItems, value, ytFor } from "../versions.js";
+import { PrepStrip } from "./Preparation.jsx";
+import { settled, useAutosave, useLive } from "../useAutosave.js";
+import { EDITABLE, FOLLOW, FOLLOW_LABELS, TT_EMPTY, addLanguage, applyTranslation, groupPayload, isEmpty, isGrouped, isStale, langName, newVersion,
+  originOf, payload, snapshot, sourceText, timeOf, toTranslate, tooClose, translationItems, value, withCredit, ytFor } from "../versions.js";
 
 const byNet = (a, b) => ORDER.indexOf(a.platform) - ORDER.indexOf(b.platform);
 
@@ -75,8 +77,6 @@ const TT_PRIVACY = {
   PUBLIC_TO_EVERYONE: "Tout le monde", MUTUAL_FOLLOW_FRIENDS: "Amis (abonnés mutuels)",
   FOLLOWER_OF_CREATOR: "Abonnés", SELF_ONLY: "Moi uniquement",
 };
-export const TT_EMPTY = { privacy_level: "", allow_comment: false, allow_duet: false, allow_stitch: false, disclose: false, brand_organic: false, brand_content: false,
-  auto_music: false, music_note: null };
 const MUSIC_URL = "https://www.tiktok.com/legal/page/global/music-usage-confirmation/en";
 const BC_URL = "https://www.tiktok.com/legal/page/global/bc-policy/en";
 
@@ -186,18 +186,21 @@ const TONE_OPTIONS = [
   { value: "pro", label: "Pro" }, { value: "decontracte", label: "Décontracté" }, { value: "humour", label: "Humour" },
 ];
 
-function ClaudeDialog({ projectId, project, platforms, currentText, kinds, mediaIds, hasLink, status, isAdmin, onApply, onClose, preset = "", language = "" }) {
-  const [instructions, setInstructions] = useState(preset);
+function ClaudeDialog({ projectId, project, platforms, currentText, kinds, mediaIds, hasLink, status, isAdmin, task, onAsk, onCancel, onApply, onClose, preset = "", language = "" }) {
+  const [instructions, setInstructions] = useState(task?.request.instructions || preset);
+  const [again, setAgain] = useState(false);       // nouvelle demande : la proposition reste jusqu'à ce qu'elle parte
   const [showMedia, setShowMedia] = useState(true);
   const [tone, setTone] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState(null);
+  const running = task?.status === "queued" || task?.status === "running";
+  const result = task?.status === "done" && !again ? task.result : null;
   const ask = async () => {
     setBusy(true); setError("");
     try {
-      setResult(await api.post("/ai/draft", { project_id: projectId, instructions, current_text: currentText, tone,
-        platforms, media_kinds: kinds, has_link: hasLink, media_ids: showMedia ? mediaIds : [], language }));
+      await onAsk({ project_id: projectId, instructions, current_text: currentText, tone,
+        platforms, media_kinds: kinds, has_link: hasLink, media_ids: showMedia ? mediaIds : [], language });
+      setAgain(false);
     } catch (e) {
       setError(e.message);
     }
@@ -214,8 +217,18 @@ function ClaudeDialog({ projectId, project, platforms, currentText, kinds, media
   }
   return (
     <Dialog title="Rédiger avec Claude" onClose={onClose}>
-      {!result ? (
+      {running ? (
+        <div className="stack" id="ai-running">
+          <p style={{ margin: 0 }}>{task.status === "queued" ? "Votre demande attend son tour." : "Claude rédige, jusqu'à une minute."}</p>
+          <p className="small muted" style={{ margin: 0 }}>Vous pouvez fermer cette fenêtre et préparer un autre post. La proposition vous attendra ici et ne remplacera pas votre texte sans votre accord.</p>
+          <div className="dialog-foot">
+            <button type="button" className="btn" onClick={onCancel}>Annuler la demande</button>
+            <button type="button" className="btn primary" onClick={onClose}>Fermer</button>
+          </div>
+        </div>
+      ) : !result ? (
         <div className="stack">
+          {task?.status === "error" && !error && <div className="notice danger"><Icon name="alert" size={16} />{task.error}</div>}
           <label className="field">Que voulez-vous annoncer ?
             <textarea id="ai-instructions" className="textarea" style={{ minHeight: 110 }} maxLength={4000} value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
@@ -236,14 +249,14 @@ function ClaudeDialog({ projectId, project, platforms, currentText, kinds, media
           <div className="dialog-foot">
             <button type="button" className="btn" onClick={onClose}>Annuler</button>
             <button type="button" className="btn primary" disabled={busy || (!instructions.trim() && !currentText.trim())} onClick={ask}>
-              <Icon name="sparkle" size={16} />{busy ? "Claude rédige… (jusqu'à une minute)" : "Proposer un texte"}</button>
+              <Icon name="sparkle" size={16} />{busy ? "Envoi…" : "Proposer un texte"}</button>
           </div>
         </div>
       ) : (
         <div className="stack">
           {result.note && <div className="notice warn small"><Icon name="alert" size={16} />{result.note}</div>}
           <div className="ai-out"><span className="label">Texte commun</span><div className="ai-text">{result.common}</div></div>
-          {platforms.filter((p) => result.versions[p]).map((p) => (
+          {ORDER.filter((p) => result.versions[p]).map((p) => (
             <div key={p} className="ai-out">
               <span className="label"><Net platform={p} size="s" /> {NETWORKS[p].label}
                 {result.too_long.includes(p) && <Chip tone="bad">trop long</Chip>}</span>
@@ -252,7 +265,8 @@ function ClaudeDialog({ projectId, project, platforms, currentText, kinds, media
           ))}
           <p className="small muted" style={{ margin: 0 }}>Relisez avant de publier : Claude peut se tromper. Vous pourrez tout modifier dans l'éditeur.</p>
           <div className="dialog-foot">
-            <button type="button" className="btn" onClick={() => setResult(null)}><Icon name="refresh" size={16} />Recommencer</button>
+            <button type="button" className="btn" onClick={() => setAgain(true)}><Icon name="refresh" size={16} />Recommencer</button>
+            <button type="button" className="btn" onClick={onCancel}>Ne pas l'utiliser</button>
             <button type="button" className="btn" onClick={() => onApply(result, false)}>Texte commun seulement</button>
             <button type="button" className="btn primary" onClick={() => onApply(result, true)}><Icon name="check" size={16} />Utiliser ces textes</button>
           </div>
@@ -271,7 +285,7 @@ function fromPost(p, { keepTikTok }) {
   const per = (test, get) => Object.fromEntries(p.targets.filter((t) => t.social_account_id && test(t)).map((t) => [t.social_account_id, get(t)]));
   const original = p.source_hash == null;
   return newVersion({
-    id: p.id, language: p.language || "", original, status: p.status, scheduledAt: p.scheduled_at,
+    id: p.id, base: p.updated_at, language: p.language || "", original, status: p.status, scheduledAt: p.scheduled_at,
     locked: !EDITABLE.includes(p.status), selected: ids, body: p.body,
     overrides: per((t) => t.body_override != null, (t) => t.body_override),
     // Réglages TikTok repris seulement pour modifier le même post (TikTok interdit de les pré-remplir).
@@ -298,7 +312,7 @@ function fromGroup(posts, accounts, projectId) {
     return { ...v, original: false, delay, baseline: stale ? null : sourceText(src), ...Object.fromEntries(same.map((k) => [k, null])) };
   });
   const origin = originOf(list);
-  return list.map((v) => ({ ...v, saved: JSON.stringify(groupPayload(v, origin, accounts, projectId, false, TT_EMPTY)) }));
+  return list.map((v) => ({ ...v, saved: JSON.stringify(groupPayload(v, origin, accounts, projectId, false)) }));
 }
 
 export default function Composer({ editId, copyId, recycleId, date }) {
@@ -308,14 +322,14 @@ export default function Composer({ editId, copyId, recycleId, date }) {
   const toast = useToast();
   const [accounts, setAccounts] = useState(null);
   // Une version par langue (une seule, sans langue, pour un post simple). Les champs de l'écran sont ceux de `cur`.
-  const [versions, setVersions] = useState(() => {
+  const [versions, setVersions, versionsRef] = useLive(() => {
     const d = new Date(Date.now() + 3600e3);
     d.setMinutes(0);
     return [newVersion({ original: true, mode: date ? "at" : "now", when: date ? `${date}T10:00` : toLocalInput(d) })];
   });
   const [active, setActive] = useState(versions[0].key);
-  const [groupId, setGroupId] = useState(null);
-  const [removed, setRemoved] = useState([]);       // versions enregistrées à supprimer au prochain enregistrement
+  const [groupId, setGroupId, groupRef] = useLive(null);
+  const [removed, setRemoved, removedRef] = useLive([]);       // versions à supprimer au prochain enregistrement : { id, draft }
   const [translating, setTranslating] = useState([]);
   const [tab, setTab] = useState("all");
   const [claude, setClaude] = useState(false);
@@ -349,7 +363,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
   const [setSelected, setOverrides, setTtOpts, setYtOpts, setMode, setWhen, setDelay] = ["selected", "overrides", "ttOpts", "ytOpts", "mode", "when", "delay"].map(setter);
   const [setMedia, setLink, setCampaign, setFbShort, setAutoCrop] = ["media", "link", "campaign", "fbShort", "autoCrop"].map(setter);
   const multi = versions.length > 1;
-  const grouped = multi || Boolean(groupId) || Boolean(cur.language) || removed.length > 0;
+  const grouped = isGrouped(versions, groupId, removed);
   const defaults = project?.languages || [];
   const fallback = defaults[0] || "fr";
 
@@ -360,7 +374,13 @@ export default function Composer({ editId, copyId, recycleId, date }) {
       const base = { ...first, language: first.language || fallback };
       return defaults.filter((l) => l !== base.language).reduce((list, l) => addLanguage(list, l, accs, fallback), [base]);
     };
+    // Point de départ de l'enregistrement automatique : ouvrir ou dupliquer un post ne crée rien.
+    const start = (list, accs, project) => {
+      const origin = originOf(list);
+      setVersions(list.map((v) => ({ ...v, sent: snapshot(v, origin, accs, project) })));
+    };
     (async () => {
+      await settled();      // dernier enregistrement de l'écran précédent, peut-être sur ce même post
       const accs = await api.get(`/projects/${projectId}/accounts`).catch(() => []);
       if (cancel) return;
       accs.sort(byNet);
@@ -377,16 +397,16 @@ export default function Composer({ editId, copyId, recycleId, date }) {
             if (cancel) return;
           }
           const list = fromGroup(posts, accs, p.project_id);
-          setVersions(list);
+          start(list, accs, p.project_id);
           setActive(list.find((v) => v.id === p.id).key);
           setGroupId(p.group_id || null);
         } else {
           // Copie ou recyclage : nouveau post à partir de cette langue seulement.
           const v = fromPost(p, { keepTikTok: false });
-          const first = { ...v, id: null, original: true, status: "", locked: false, scheduledAt: null, mode: "now",
+          const first = { ...v, id: null, base: null, original: true, status: "", locked: false, scheduledAt: null, mode: "now",
             when: versions[0].when, overrides: recycleId ? {} : v.overrides };
           const list = withDefaults(first, accs);
-          setVersions(list);
+          start(list, accs, p.project_id);
           setActive(list[0].key);
         }
         setAccounts(accs);
@@ -398,13 +418,9 @@ export default function Composer({ editId, copyId, recycleId, date }) {
           if (!cancel) setClaude(true);
         }
       } else {
-        setVersions((list) => {
-          const o = originOf(list);       // changement de projet : le texte écrit est gardé
-          const first = newVersion({ key: "main", original: true, body: o.body, link: o.link, campaign: o.campaign,
-            fbShort: o.fbShort, autoCrop: o.autoCrop, mode: o.mode, when: o.when,
-            selected: accs.filter((a) => a.status === "ok").map((a) => a.id) });
-          return withDefaults(first, accs);
-        });
+        const { mode: m, when: w } = originOf(versionsRef.current);
+        start(withDefaults(newVersion({ key: "main", original: true, mode: m, when: w,
+          selected: accs.filter((a) => a.status === "ok").map((a) => a.id) }), accs), accs, projectId);
         setActive("main");
         setAccounts(accs);
         setLoadedProject(projectId);
@@ -414,6 +430,14 @@ export default function Composer({ editId, copyId, recycleId, date }) {
     return () => { cancel = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, editId, copyId, recycleId, toast]);
+  useEffect(() => {
+    // Post créé dans un autre projet avant de changer de projet : l'adresse ne doit plus le désigner.
+    if (!editId && /^#\/nouveau\/\d/.test(window.location.hash)) window.history.replaceState(null, "", "#/nouveau");
+  }, [editId]);
+  const auto = useAutosave({ ready: Boolean(accounts) && loadedProject === projectId, projectId, accounts, recycleId,
+    versions, setVersions, versionsRef, setGroupId, groupRef, removed, setRemoved, removedRef });
+  const task = auto.prep.tasks.find((t) => t.post_id === cur.id);
+  const taskRunning = task?.status === "queued" || task?.status === "running";
   const slotCount = (project?.slots || []).length;
   useEffect(() => {
     if (!slotCount) { setNextSlot(null); return; }
@@ -447,8 +471,9 @@ export default function Composer({ editId, copyId, recycleId, date }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ttKey]);
   // Versions à envoyer : pas celles déjà parties, ni celles déjà programmées et inchangées.
-  const toSend = !accounts ? [] : versions.filter((v) => !v.locked && (!grouped || !v.id || v.status === "draft"
-    || JSON.stringify(groupPayload(v, src, accounts, projectId, false, TT_EMPTY)) !== v.saved));
+  const sendable = (list) => list.filter((v) => !v.locked && (!grouped || !v.id || v.status === "draft"
+    || JSON.stringify(groupPayload(v, originOf(list), accounts, projectId, false)) !== v.saved));
+  const toSend = !accounts ? [] : sendable(versions);
   const issuesOf = (v) => {
     const out = [];
     const list = accounts.filter((a) => v.selected.includes(a.id));
@@ -485,6 +510,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
       const m = await run(() => api.upload(`/projects/${projectId}/media`, f));
       setUploading((n) => n - 1);
       if (m) setMedia((cur) => [...cur, m]);
+      if (m && !auto.isAlive()) auto.save();      // envoi terminé après avoir quitté l'écran
     }
   };
   const insertSnippet = (sn) => { editText(appendSnippet(tab === "all" ? body : textFor(tab), sn)); setLibrary(false); };
@@ -500,17 +526,9 @@ export default function Composer({ editId, copyId, recycleId, date }) {
   });
   // Musique CC BY : l'auteur doit être cité dans chaque texte publié avec la vidéo, dans toutes les langues qui l'utilisent.
   const addCredit = (credit) => {
-    const add = (t) => (t.includes(credit) ? t : `${t.trimEnd()}${t.trim() ? "\n\n" : ""}${credit}`);
     setVersions((list) => {
       const origin = originOf(list);
-      const next = list.map((v) => {
-        const uses = v.key === cur.key || (cur.key === origin.key && v.media === null);
-        if (v.locked || !uses || (v.key !== cur.key && isEmpty(v))) return v;
-        return { ...v, body: add(v.body), overrides: Object.fromEntries(Object.entries(v.overrides).map(([k, t]) => [k, add(t)])) };
-      });
-      // Ce crédit ne rend pas les traductions « à revoir » : elles l'ont reçu aussi, ou n'utilisent pas cette vidéo.
-      const baseline = sourceText(originOf(next));
-      return next.map((v, i) => (v.key === origin.key || isEmpty(list[i]) || isStale(list[i], origin) ? v : { ...v, baseline }));
+      return withCredit(list, (v) => v.key === cur.key || (cur.key === origin.key && v.media === null && !isEmpty(v)), credit);
     });
     toast("Crédit de la musique ajouté au texte : gardez-le, la licence l'exige. Vérifiez la longueur pour chaque réseau.");
   };
@@ -529,9 +547,9 @@ export default function Composer({ editId, copyId, recycleId, date }) {
     openVersion(list[list.length - 1]);
   };
   const removeLang = (v) => {
-    const extra = v.id ? " Elle sera supprimée de Tamtam à l'enregistrement." : "";
+    const extra = !v.id ? "" : v.status === "draft" ? " Elle sera supprimée de Tamtam." : " Elle sera supprimée de Tamtam à l'enregistrement.";
     if ((v.id || !isEmpty(v)) && !window.confirm(`Retirer la version en ${langName(v.language).toLowerCase()} ?${extra}`)) return;
-    if (v.id) setRemoved((l) => [...l, v.id]);
+    if (v.id) setRemoved((l) => [...l, { id: v.id, draft: v.status === "draft" }]);
     setVersions((list) => list.filter((x) => x.key !== v.key));
     openVersion(src);
   };
@@ -551,6 +569,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
         toast([`${langName(v.language)} : traduction prête, relisez-la.`, r.note, r.too_long.length ? "Un texte est trop long : raccourcissez-le." : ""].filter(Boolean).join(" "));
       } catch (e) { toast(`${langName(v.language)} : ${e.message}`, true); }
       setTranslating((l) => l.filter((k) => k !== v.key));
+      if (!auto.isAlive()) auto.save();      // traduction terminée après avoir quitté l'écran
     }
   };
   const todo = versions.filter((v) => toTranslate(v, src) || isStale(v, src));
@@ -565,30 +584,69 @@ export default function Composer({ editId, copyId, recycleId, date }) {
     return v.mode === "after" ? `${v.delay} h après l'original` : "à choisir";
   };
 
-  const saveGroup = async (asDraft) => {
-    if (!toSend.length && !removed.length) { toast("Aucun changement à enregistrer"); return; }
-    const anyNow = !asDraft && toSend.some((v) => v.mode === "now");
-    const n = toSend.length;
+  // Enregistrement par un bouton. L'enregistrement automatique est arrêté, et relancé seulement en cas d'échec.
+  const save = async (asDraft) => {
+    if (grouped && !toSend.length && !removed.length) {
+      if (asDraft) window.location.hash = "#/preparation"; else toast("Aucun changement à enregistrer");
+      return;
+    }
     setBusy(true);
-    const r = await run(() => api.post("/post-groups", { project_id: projectId, group_id: groupId, remove: removed,
-      versions: toSend.map((v) => ({ ...groupPayload(v, src, accounts, projectId, asDraft, TT_EMPTY), recycled_from: recycleId || null })) }),
-    !n ? "Version supprimée" : asDraft ? (n > 1 ? `Brouillons enregistrés dans ${n} langues` : "Brouillon enregistré")
-      : review ? "Envoyé pour validation : un administrateur doit accepter chaque langue avant qu'elle parte"
-        : anyNow ? "Envoi lancé : suivez chaque langue dans Publications" : n > 1 ? `Post programmé dans ${n} langues` : "Post programmé");
+    await auto.stop();
+    const list = versionsRef.current;      // avec l'identifiant donné par le dernier enregistrement automatique
+    const origin = originOf(list);
+    const group = groupRef.current;
+    const drop = removedRef.current;
+    const extra = (v) => ({ base_updated_at: v.base || null, recycled_from: recycleId || null });
+    let done;
+    let m;
+    try {
+      if (isGrouped(list, group, drop)) {
+        const out = sendable(list);
+        const n = out.length;
+        const anyNow = !asDraft && out.some((v) => v.mode === "now");
+        m = asDraft || !n ? "draft" : "at";
+        await api.post("/post-groups", { project_id: projectId, group_id: group, remove: drop.map((r) => r.id),
+          versions: out.map((v) => ({ ...groupPayload(v, origin, accounts, projectId, asDraft), ...extra(v) })) });
+        done = !n ? "Version supprimée" : asDraft ? (n > 1 ? `Brouillons enregistrés dans ${n} langues` : "Brouillon enregistré")
+          : review ? "Envoyé pour validation : un administrateur doit accepter chaque langue avant qu'elle parte"
+            : anyNow ? "Envoi lancé : suivez chaque langue dans Publications" : n > 1 ? `Post programmé dans ${n} langues` : "Post programmé";
+      } else {
+        const v = list[0];
+        m = asDraft ? "draft" : v.mode;
+        const data = { ...payload(v, origin, accounts, projectId, asDraft), ...extra(v) };
+        await (v.id ? api.put(`/posts/${v.id}`, data) : api.post("/posts", data));
+        done = m === "draft" ? "Brouillon enregistré" : review ? "Post envoyé pour validation : un administrateur doit l'accepter avant qu'il parte" : m === "queue" ? "Post ajouté à la file : il partira au prochain créneau libre" : m === "now" ? `Envoi lancé : suivez-le dans Publications${ttChosen.length ? ". TikTok peut mettre quelques minutes à traiter le post avant qu'il apparaisse sur votre profil" : ""}` : "Post programmé";
+      }
+    } catch (e) {
+      setBusy(false);
+      auto.resume();
+      if (e.status === 409 && list.some((v) => v.id)) auto.conflict(e.message);
+      toast(e.message, true);
+      return;
+    }
     setBusy(false);
-    if (r) window.location.hash = !n ? "#/" : asDraft ? "#/?status=draft" : review ? "#/?status=review" : "#/";
+    toast(done);
+    window.location.hash = m === "draft" ? "#/preparation" : review ? "#/?status=review" : "#/";
+  };
+  const otherPost = async () => {
+    if (!versions.some((v) => v.id) && !auto.dirty) { toast("Ce post est encore vide : vous pouvez l'utiliser"); return; }
+    if (auto.dirty && !(await auto.save()) && !window.confirm("Vos derniers changements ne sont pas enregistrés. Continuer quand même ?")) return;
+    window.location.hash = `#/nouveau?n=${Date.now()}`;
   };
 
-  const save = async (asDraft) => {
-    if (grouped) { await saveGroup(asDraft); return; }
-    const m = asDraft ? "draft" : mode;
-    const data = { ...payload(cur, src, accounts, projectId, asDraft, TT_EMPTY), recycled_from: recycleId || null };
-    setBusy(true);
-    const r = await run(() => (editId ? api.put(`/posts/${editId}`, data) : api.post("/posts", data)),
-      m === "draft" ? "Brouillon enregistré" : review ? "Post envoyé pour validation : un administrateur doit l'accepter avant qu'il parte" : m === "queue" ? "Post ajouté à la file : il partira au prochain créneau libre" : m === "now" ? `Envoi lancé : suivez-le dans Publications${ttChosen.length ? ". TikTok peut mettre quelques minutes à traiter le post avant qu'il apparaisse sur votre profil" : ""}` : "Post programmé");
-    setBusy(false);
-    if (r) window.location.hash = m === "draft" ? "#/?status=draft" : review ? "#/?status=review" : "#/";
+  // --- Claude et vidéos, en arrière-plan
+  const askClaude = async (body) => {
+    const v = await auto.ensure(cur.key);
+    await api.post(`/posts/${v.id}/claude`, body);
+    await auto.refresh();
   };
+  const closeTask = async () => {
+    setClaude(false);
+    if (task) await run(() => api.del(`/post-tasks/${task.id}`));
+    await auto.refresh();
+  };
+  // Brouillon auquel ajouter la vidéo, ou null si ce post n'est pas un brouillon.
+  const videoTarget = async () => (cur.locked || (cur.id && cur.status !== "draft") ? null : (await auto.ensure(cur.key)).id);
 
   const openClaude = async () => {
     setAiStatus(await api.get("/ai/status").catch(() => ({ enabled: false })));
@@ -603,7 +661,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
         baseline: v.key === origin.key ? v.baseline : sourceText(origin) }));
     });
     setTab("all");
-    setClaude(false);
+    closeTask();
     toast(perNetwork ? "Textes de Claude appliqués : relisez chaque onglet" : "Texte de Claude appliqué");
   };
 
@@ -618,7 +676,19 @@ export default function Composer({ editId, copyId, recycleId, date }) {
           <h1>{editId ? "Modifier le post" : recycleId ? "Recycler un post" : "Nouveau post"}</h1>
           <p>{project.name} · un message, chaque réseau dans son format.</p>
         </div>
+        <span id="autosave" className="small muted" role="status" data-state={auto.state.status === "conflict" || auto.state.status === "error" ? auto.state.status : auto.dirty ? "dirty" : auto.state.status}>
+          {auto.state.status === "conflict" ? "Enregistrement arrêté" : auto.state.status === "error" ? `Pas enregistré : ${auto.state.message}`
+            : auto.dirty || auto.state.status === "saving" ? "Enregistrement…" : auto.state.status === "saved" ? "Brouillon enregistré"
+              : versions.some((v) => v.id && v.status !== "draft") ? "Post déjà programmé ou envoyé : enregistrez avec le bouton" : "Enregistrement automatique"}</span>
       </div>
+      <PrepStrip currentIds={versions.map((v) => v.id).filter(Boolean)} onNew={otherPost} />
+      {auto.state.status === "conflict" && (
+        <div className="notice danger" id="conflict" style={{ marginBottom: 16 }}><Icon name="alert" size={16} />
+          <div className="stack" style={{ gap: 8 }}><span>{auto.state.message[0].toUpperCase() + auto.state.message.slice(1)}. Vos changements restent à l'écran, mais ne sont plus enregistrés.</span>
+            <div className="row" style={{ gap: 8 }}>
+              <button type="button" id="conflict-reload" className="btn small" onClick={auto.reload}>Abandonner mes changements et recharger</button>
+              <button type="button" id="conflict-keep" className="btn small" onClick={auto.keepMine}>Garder ma version</button></div></div></div>
+      )}
       {accounts.length === 0 && (
         <div className="notice warn" style={{ marginBottom: 16 }}>
           Aucun compte connecté pour ce projet. <a href="#/comptes">Connecter un compte</a>
@@ -708,6 +778,15 @@ export default function Composer({ editId, copyId, recycleId, date }) {
             </div>
             <textarea id="post-text" className="textarea" aria-label="Texte du post" value={tab === "all" ? body : textFor(tab)}
               onChange={(e) => editText(e.target.value)} placeholder="Qu'avez-vous à annoncer ?" />
+            {task && (
+              <div id="claude-task" data-status={task.status} className={`notice small ${task.status === "error" ? "danger" : "info"}`} style={{ alignItems: "center" }}>
+                <Icon name="sparkle" size={16} />
+                <span className="grow">{taskRunning ? "Claude prépare un texte. Vous pouvez continuer ici ou préparer un autre post."
+                  : task.status === "done" ? "La proposition de Claude est prête. Votre texte n'a pas changé." : `Claude : ${task.error}`}</span>
+                {!taskRunning && <button type="button" id="claude-open" className="btn small" onClick={openClaude}>{task.status === "done" ? "Voir" : "Réessayer"}</button>}
+                {task.status === "error" && <button type="button" className="btn small ghost" aria-label="Fermer ce message" onClick={closeTask}><Icon name="close" size={14} /></button>}
+              </div>
+            )}
             <div className="row" style={{ justifyContent: "space-between" }}>
               <div className="meters">
                 {chosen.map((a) => {
@@ -754,6 +833,8 @@ export default function Composer({ editId, copyId, recycleId, date }) {
               <button type="button" className="drop" onClick={() => setPicker(true)}><span><Icon name="image" /><br />Médiathèque</span></button>
               <button type="button" id="btn-visual" className="drop" onClick={() => setVisual(true)}><span><Icon name="sparkle" /><br />Créer un visuel</span></button>
               <button type="button" id="btn-video" className="drop" onClick={() => setVideo(true)}><span><Icon name="play" /><br />Créer une vidéo</span></button>
+              {auto.prep.videos.filter((v) => v.post_id === cur.id && (v.status === "queued" || v.status === "rendering")).map((v) => (
+                <div key={v.id} className="drop vid-wait"><span>{v.status === "rendering" ? `Vidéo : ${v.progress} %` : v.ahead ? `${v.ahead} vidéo${v.ahead > 1 ? "s" : ""} avant la vôtre` : "Vidéo en attente"}</span></div>))}
               <input ref={fileRef} type="file" accept="image/*,video/mp4,video/quicktime" multiple hidden
                 onChange={(e) => { upload([...e.target.files]); e.target.value = ""; }} />
             </div>
@@ -866,7 +947,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
             })}
         </div>
       </div>
-      {claude && <ClaudeDialog projectId={projectId} project={project} platforms={[...new Set(chosen.map((a) => a.platform))]}
+      {claude && <ClaudeDialog key={`${cur.key}:${task?.id || ""}`} task={task} onAsk={askClaude} onCancel={closeTask} projectId={projectId} project={project} platforms={[...new Set(chosen.map((a) => a.platform))]}
         currentText={body} language={cur.language} kinds={kinds} preset={presetAsk} mediaIds={media.map((m) => m.id)} hasLink={hasLink} status={aiStatus} isAdmin={me?.is_admin}
         onApply={(r, per) => { setPresetAsk(""); applyClaude(r, per); }} onClose={() => { setPresetAsk(""); setClaude(false); }} />}
       {picker && (
@@ -876,7 +957,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
       {library && <LibraryDialog projectId={projectId} onInsert={insertSnippet} onClose={() => setLibrary(false)} />}
       {visual && <VisualDialog project={project} images={media.filter((m) => m.kind === "image")} onClose={() => setVisual(false)}
         onCreated={(m) => { setMedia((c) => [...c, m]); setVisual(false); }} />}
-      {video && <VideoDialog project={project} media={media} onClose={closeVideo}
+      {video && <VideoDialog project={project} media={media} onClose={closeVideo} target={cur.locked || (cur.id && cur.status !== "draft") ? null : videoTarget} onQueued={auto.refresh}
         onUse={(m, credit) => { setMedia((c) => (c.some((x) => x.id === m.id) ? c : [...c, m])); if (credit) addCredit(credit); setVideo(false); }} />}
     </>
   );

@@ -61,7 +61,7 @@ function SceneEditor({ sc, n, count, media, onChange, onMove, onRemove }) {
 const NUMBERS = ["duration", "start", "start2", "focus_x", "focus_y", "zoom"];
 const toSend = (s) => ({ ...s, scenes: s.scenes.map((x) => ({ ...x, ...Object.fromEntries(NUMBERS.map((k) => [k, Number(x[k]) || 0])) })) });
 
-function VideoCard({ v, lib, added, onDirty, onChange, onRemoved, onUse }) {
+function VideoCard({ v, lib, added, target, onQueued, onDirty, onChange, onRemoved, onUse }) {
   const run = useRun();
   const [edit, setEdit] = useState(null);      // scénario modifié, pas encore enregistré
   const [open, setOpen] = useState(false);
@@ -77,8 +77,9 @@ function VideoCard({ v, lib, added, onDirty, onChange, onRemoved, onUse }) {
   const act = (fn) => async () => { setBusy(true); await fn(); setBusy(false); };
   const render = act(async () => {
     if (edit && !(await save())) return;
-    const r = await run(() => api.post(`/videos/${v.id}/render`), "Fabrication demandée");
-    if (r) { setOpen(false); onChange(r); }
+    const r = await run(async () => api.post(`/videos/${v.id}/render`, { post_id: target ? await target() : null }),
+      target ? "Fabrication demandée : la vidéo s'ajoutera à ce post" : "Fabrication demandée");
+    if (r) { setOpen(false); onChange(r); onQueued(); }
   });
   const remove = act(async () => {
     if (!window.confirm("Supprimer ce scénario ? Une vidéo déjà fabriquée reste dans la médiathèque.")) return;
@@ -92,6 +93,7 @@ function VideoCard({ v, lib, added, onDirty, onChange, onRemoved, onUse }) {
         <Chip tone={tone}>{label}</Chip>
       </div>
       {v.error && <div className="notice danger small"><Icon name="alert" size={16} />{v.error}</div>}
+      {v.attach_note && v.status === "done" && !added && <div className="notice warn small"><Icon name="alert" size={16} />{v.attach_note}</div>}
       {v.status === "queued" && <span className="small muted">La vidéo sera fabriquée dès que les précédentes seront prêtes.</span>}
       {v.status === "rendering" && <div className="stack" style={{ gap: 4 }}><progress max={100} value={v.progress} style={{ width: "100%" }} /><span className="small muted">{v.progress} % · vous pouvez fermer cette fenêtre, la fabrication continue.</span></div>}
       {v.result && <video className="vid-result" src={v.result.url} controls playsInline preload="metadata" />}
@@ -127,7 +129,8 @@ function VideoCard({ v, lib, added, onDirty, onChange, onRemoved, onUse }) {
   );
 }
 
-export function VideoDialog({ project, media, onUse, onClose }) {
+export function VideoDialog({ project, media, target, onQueued, onUse, onClose }) {
+  const [attach, setAttach] = useState(true);
   const run = useRun();
   const [status, setStatus] = useState(null);
   const [lib, setLib] = useState(null);
@@ -246,8 +249,10 @@ export function VideoDialog({ project, media, onUse, onClose }) {
           <span className="small muted">{!status.claude ? "Claude n'est pas configuré (Administration). " : "Claude reçoit la présentation du projet, les captures et quelques images de chaque vidéo, jamais le son. "}
             Les scénarios types ne regardent pas vos médias. Rien n'est fabriqué avant que vous le demandiez.</span>
           {note && <div className="notice info small">{note}</div>}
+          {target && <label className="check small"><input id="vid-attach" type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} />
+            <span>Ajouter la vidéo à ce post dès qu'elle est prête, même si je prépare un autre post. Si le post contient déjà une autre vidéo, la nouvelle n'est pas ajoutée.</span></label>}
           <div ref={listRef} className="stack" id="vid-list">
-            {videos.map((v) => <VideoCard key={v.id} v={v} lib={music} added={media.some((m) => m.id === v.result?.id)} onDirty={onDirty} onChange={replace}
+            {videos.map((v) => <VideoCard key={v.id} v={v} lib={music} target={target && attach ? target : null} onQueued={onQueued} added={media.some((m) => m.id === v.result?.id)} onDirty={onDirty} onChange={replace}
               onRemoved={(id) => setVideos((l) => l.filter((x) => x.id !== id))} onUse={use} />)}
           </div>
           {songs && <MusicDialog lib={music} onChange={loadMusic} onClose={closeSongs} />}

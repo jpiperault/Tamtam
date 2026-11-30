@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, ai, datadir, db, legal, log, media, security, seed, worker
 from .video import runner as video_runner
-from .api import music as music_api, router
+from .api import music as music_api, preparation, router
 from .config import ConfigError, Settings, load_settings
 
 _log = log.get("main")
@@ -96,6 +96,7 @@ def create_app(settings: Settings) -> FastAPI:
         media.media_dir(settings.data_dir)
         await worker.reset_interrupted(pool)
         await video_runner.reset_interrupted(pool)
+        await preparation.reset_interrupted(pool)
         if settings.demo_data and admin_id:
             async with pool.connection() as conn:
                 if await seed.seed_if_empty(conn, admin_id):
@@ -113,7 +114,7 @@ def create_app(settings: Settings) -> FastAPI:
             if video_task:      # un rendu dure plusieurs minutes : on le coupe tout de suite
                 video_task.cancel()
                 await asyncio.wait([video_task], timeout=1.0)
-            composing = list(music_api.tasks)
+            composing = [*music_api.tasks, *preparation.tasks]
             for t in composing:
                 t.cancel()
             if composing:

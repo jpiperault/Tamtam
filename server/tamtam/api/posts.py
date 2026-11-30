@@ -62,6 +62,16 @@ class PostIn(BaseModel):
     recycled_from: int | None = None    # post d'origine (nouvelle version d'un ancien post)
     mode: str = Field(default="draft", pattern="^(draft|now|at|queue)$")   # queue : prochain créneau libre
     scheduled_at: datetime | None = None
+    auto: bool = False                           # enregistrement automatique : brouillons seulement
+    base_updated_at: datetime | None = None      # updated_at du post modifié, pour ne pas écraser un autre changement
+
+
+def check_base(post: dict, body: PostIn) -> None:
+    """Refuse d'écraser un changement fait ailleurs. Sans base_updated_at (appli Android), seul `auto` est contrôlé."""
+    if body.auto and post["status"] != "draft":
+        raise HTTPException(409, "ce post n'est plus un brouillon")
+    if body.base_updated_at and post["updated_at"] != body.base_updated_at:
+        raise HTTPException(409, "ce post a été modifié ailleurs")
 
 
 async def content_hash(conn, post_id: int) -> str:
@@ -124,7 +134,8 @@ async def _validate(conn, body: PostIn, tz: str = "Europe/Paris", post_id: int |
     if body.recycled_from and not await fetchone(conn, "SELECT 1 FROM posts WHERE id=%s AND project_id=%s",
                                                  (body.recycled_from, body.project_id)):
         body.recycled_from = None
-    if body.link_url and not body.link_url.startswith(("https://", "http://")):
+    # Adresse en cours de saisie : contrôlée quand on enregistre avec un bouton.
+    if body.link_url and not body.auto and not body.link_url.startswith(("https://", "http://")):
         raise HTTPException(422, "le lien doit commencer par https://")
     accounts = []
     if body.account_ids:
@@ -233,10 +244,14 @@ async def update_post_row(conn, post_id: int, body: PostIn, status: str, when: d
                        "scheduled_at=%s, status=%s, updated_at=now() WHERE id=%s",
                        (body.body, body.link_url.strip(), body.campaign.strip(), body.facebook_short_link,
                         body.auto_crop, when, status, post_id))
+    if status != "draft":      # post terminé : la proposition de Claude ne sert plus
+        await conn.execute("DELETE FROM post_tasks WHERE post_id=%s", (post_id,))
 
 
 @router.post("/posts", status_code=201)
 async def create_post(body: PostIn, request: Request, user=Depends(current_user), conn=Depends(get_conn)):
+    if body.auto:
+        body.mode = "draft"
     accounts, media = await _validate(conn, body, request.app.state.settings.timezone)
     status, when = _sched(body)
     review = await _needs_review(conn, user, body)
@@ -258,6 +273,9 @@ async def update_post(post_id: int, body: PostIn, request: Request, user=Depends
         raise HTTPException(404, "post introuvable")
     if post["status"] not in EDITABLE or post["project_id"] != body.project_id:
         raise HTTPException(409, "ce post est déjà en cours de publication ou publié : dupliquez-le pour le modifier")
+    if body.auto:
+        body.mode = "draft"
+    check_base(post, body)
     accounts, media = await _validate(conn, body, request.app.state.settings.timezone, post_id)
     status, when = _sched(body)
     review = await _needs_review(conn, user, body)
