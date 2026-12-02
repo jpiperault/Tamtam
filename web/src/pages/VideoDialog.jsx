@@ -6,7 +6,16 @@ import { Chip, Dialog, Icon, Loading, useRun } from "../ui.jsx";
 
 // « Créer une vidéo » : choix des médias, 3 scénarios à relire, fabrication en arrière-plan, ajout au post.
 
-const SCENES = { accroche: "Accroche", telephone: "Média dans un cadre", zoom: "Zoom", plein: "Plein écran", duo: "Deux médias", texte: "Texte seul", fin: "Fin" };
+const SCENES = { accroche: "Accroche", telephone: "Média dans un cadre", zoom: "Zoom", plein: "Plein écran", duo: "Deux médias", texte: "Texte seul", fin: "Fin",
+  defile: "Capture qui défile", mosaique: "Mosaïque", avant_apres: "Avant / après", liste: "Liste", compte: "Compte à rebours", pointe: "Repère sur un détail", avis: "Avis", chiffre: "Chiffre" };
+// Variantes de mise en page (0 = celle d'origine), comme LAYOUTS dans server/tamtam/video/scenario.py.
+const LAYOUTS = {
+  texte: ["Centré", "Mots surlignés", "Affiche"], accroche: ["Fond flou", "Média net", "Dans un cadre"],
+  telephone: ["Texte en haut", "Texte en bas", "Cadre penché"], fin: ["Centrée", "Bandeau", "Grand logo"],
+  liste: ["Numéros", "Coches"], avis: ["Centré", "Aligné à gauche"], chiffre: ["Centré", "Souligné"],
+};
+const MEDIA_TYPES = ["accroche", "telephone", "zoom", "plein", "duo", "defile", "mosaique", "avant_apres", "compte", "pointe"];
+const SECOND = { duo: "Second média", mosaique: "Deuxième média", avant_apres: "Média « après »" };
 const STATUS = { draft: ["à relire", "neutral"], queued: ["en attente", "info"], rendering: ["en fabrication", "info"], done: ["prête", "ok"], error: ["échec", "bad"] };
 const active = (v) => v.status === "queued" || v.status === "rendering";
 const seconds = (s) => Math.round(s.scenes.reduce((n, x) => n + (Number(x.duration) || 0), 0) * 10) / 10;
@@ -23,43 +32,68 @@ function Num({ value, onChange, ...rest }) {
 function SceneEditor({ sc, n, count, media, onChange, onMove, onRemove }) {
   const set = (p) => onChange({ ...sc, ...p });
   const names = { "": "Aucun", ...Object.fromEntries(Object.entries(media).map(([k, m]) => [k, `${m.kind === "video" ? "Vidéo" : "Image"} · ${m.name || k}`])) };
+  const images = { "": "Aucune", ...Object.fromEntries(Object.entries(media).filter(([, m]) => m.kind === "image").map(([k, m]) => [k, m.name || k])) };
+  const shows = MEDIA_TYPES.includes(sc.type);
+  const second = SECOND[sc.type];
+  const extra = (key, start, label) => {
+    const x = media[sc[key]];
+    return <>
+      <label className="field">{label}<Pick value={sc[key] || ""} options={names} onChange={(v) => set({ [key]: v, [start]: 0 })} /></label>
+      {x?.kind === "video" && <label className="field">Début (sur {x.duration} s)<Num min={0} max={x.duration} step={0.1} value={sc[start] ?? 0} onChange={(v) => set({ [start]: v })} /></label>}
+    </>;
+  };
   const m = media[sc.media];
-  const m2 = media[sc.media2];
-  const shows = sc.type !== "texte" && sc.type !== "fin";
+  const proof = sc.type === "avis" || sc.type === "chiffre";
+  const textLabel = { fin: "Appel à l'action", avis: "Avis (tel qu'il a été écrit)", chiffre: "Chiffre (ex. 50 000)", compte: "Texte après le compte à rebours", liste: "Titre" }[sc.type] || "Texte";
+  const subLabel = { avis: "Auteur", chiffre: "Légende" }[sc.type] || "Sous-texte";
   return (
     <div className="vid-scene stack" style={{ gap: 8 }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <b className="small">{n + 1}. {SCENES[sc.type]}</b>
+        <b className="small">{n + 1}. {SCENES[sc.type] || `${sc.type} (inconnu)`}</b>
         <span className="row" style={{ gap: 4 }}>
           <button type="button" className="btn small ghost" disabled={n === 0} aria-label="Monter la scène" onClick={() => onMove(-1)}>↑</button>
           <button type="button" className="btn small ghost" disabled={n === count - 1} aria-label="Descendre la scène" onClick={() => onMove(1)}>↓</button>
           <button type="button" className="btn small ghost" disabled={count < 2} aria-label="Supprimer la scène" onClick={onRemove}><Icon name="trash" size={14} /></button>
         </span>
       </div>
+      {proof && <span className="small muted">Écrivez seulement un {sc.type === "avis" ? "avis réel, tel qu'il a été publié" : "chiffre exact et vérifiable"}.</span>}
       <div className="vid-fields">
-        <label className="field">Type<Pick value={sc.type} options={SCENES} onChange={(type) => set({ type })} /></label>
+        <label className="field">Type<Pick value={sc.type} options={SCENES} onChange={(type) => set({ type, layout: 0 })} /></label>
         <label className="field">Durée (s)<Num min={1} max={12} step={0.1} value={sc.duration} onChange={(duration) => set({ duration })} /></label>
-        <label className="field">{sc.type === "fin" ? "Appel à l'action" : "Texte"}<input className="input vid-text" maxLength={120} value={sc.text} onChange={(e) => set({ text: e.target.value })} /></label>
-        <label className="field">Sous-texte<input className="input" maxLength={160} value={sc.sub} onChange={(e) => set({ sub: e.target.value })} /></label>
-        {shows && <label className="field">Média<Pick value={sc.media} options={names} onChange={(v) => set({ media: v, start: 0 })} /></label>}
+        {LAYOUTS[sc.type] && <label className="field">Mise en page<Pick value={String(sc.layout || 0)} options={Object.fromEntries(LAYOUTS[sc.type].map((x, i) => [String(i), x]))} onChange={(v) => set({ layout: Number(v) })} /></label>}
+        <label className="field">{textLabel}<input className="input vid-text" maxLength={sc.type === "avis" ? 200 : 120} value={sc.text} onChange={(e) => set({ text: e.target.value })} /></label>
+        <label className="field">{subLabel}<input className="input" maxLength={160} value={sc.sub} onChange={(e) => set({ sub: e.target.value })} /></label>
+        {sc.type === "liste" && <label className="field">Points (un par ligne, 2 à 5)<textarea className="textarea" rows={4} value={(sc.items || []).join("\n")} onChange={(e) => set({ items: e.target.value.split("\n").slice(0, 5) })} /></label>}
+        {sc.type === "avis" && <label className="field">Étoiles (seulement la note réelle)<Pick value={String(sc.stars || 0)} options={{ 0: "Aucune", 1: "1 sur 5", 2: "2 sur 5", 3: "3 sur 5", 4: "4 sur 5", 5: "5 sur 5" }} onChange={(v) => set({ stars: Number(v) })} /></label>}
+        {sc.type === "defile" && <label className="field">Capture<Pick value={sc.media} options={images} onChange={(v) => set({ media: v, start: 0 })} /></label>}
+        {shows && sc.type !== "defile" && <label className="field">{sc.type === "avant_apres" ? "Média « avant »" : sc.type === "mosaique" ? "Premier média" : "Média"}<Pick value={sc.media} options={names} onChange={(v) => set({ media: v, start: 0 })} /></label>}
         {shows && m?.kind === "video" && <label className="field">Début de l'extrait (sur {m.duration} s)<Num min={0} max={m.duration} step={0.1} value={sc.start} onChange={(start) => set({ start })} /></label>}
-        {sc.type === "duo" && <label className="field">Second média<Pick value={sc.media2} options={names} onChange={(v) => set({ media2: v, start2: 0 })} /></label>}
-        {sc.type === "duo" && m2?.kind === "video" && <label className="field">Début du second (sur {m2.duration} s)<Num min={0} max={m2.duration} step={0.1} value={sc.start2} onChange={(start2) => set({ start2 })} /></label>}
+        {second && extra("media2", "start2", second)}
+        {sc.type === "mosaique" && extra("media3", "start3", "Troisième média")}
+        {sc.type === "mosaique" && extra("media4", "start4", "Quatrième média")}
+        {sc.type === "avant_apres" && <>
+          <label className="field">Étiquette « avant »<input className="input" maxLength={30} value={sc.label || ""} onChange={(e) => set({ label: e.target.value })} placeholder="Avant" /></label>
+          <label className="field">Étiquette « après »<input className="input" maxLength={30} value={sc.label2 || ""} onChange={(e) => set({ label2: e.target.value })} placeholder="Après" /></label>
+        </>}
         {sc.type === "plein" && <label className="field">Cadrage<Pick value={sc.fit} options={{ auto: "Automatique", remplir: "Remplir l'écran", entier: "Média entier" }} onChange={(fit) => set({ fit })} /></label>}
         {sc.type === "plein" && <label className="field">Position du texte<Pick value={sc.place} options={{ bas: "En bas", haut: "En haut" }} onChange={(place) => set({ place })} /></label>}
-        {(sc.type === "plein" || sc.type === "zoom") && <>
+        {sc.type === "pointe" && <label className="field">Repère<Pick value={sc.mark || "cercle"} options={{ cercle: "Cercle", fleche: "Flèche" }} onChange={(mark) => set({ mark })} /></label>}
+        {(sc.type === "plein" || sc.type === "zoom" || sc.type === "pointe") && <>
           <label className="field">Point important, de gauche (0) à droite (1)<Num min={0} max={1} step={0.05} value={sc.focus_x} onChange={(focus_x) => set({ focus_x })} /></label>
           <label className="field">Point important, de haut (0) en bas (1)<Num min={0} max={1} step={0.05} value={sc.focus_y} onChange={(focus_y) => set({ focus_y })} /></label>
         </>}
         {sc.type === "zoom" && <label className="field">Zoom (1 à 3)<Num min={1} max={3} step={0.1} value={sc.zoom} onChange={(zoom) => set({ zoom })} /></label>}
       </div>
+      {shows && sc.type !== "compte" && <label className="check small"><input type="checkbox" checked={Boolean(sc.words)} onChange={(e) => set({ words: e.target.checked })} /><span>Texte en sous-titres, mot par mot</span></label>}
       {shows && m?.has_audio && <label className="check small"><input type="checkbox" checked={sc.sound} onChange={(e) => set({ sound: e.target.checked })} /><span>Garder le son de l'extrait</span></label>}
     </div>
   );
 }
 
 const NUMBERS = ["duration", "start", "start2", "focus_x", "focus_y", "zoom"];
-const toSend = (s) => ({ ...s, scenes: s.scenes.map((x) => ({ ...x, ...Object.fromEntries(NUMBERS.map((k) => [k, Number(x[k]) || 0])) })) });
+const OPTIONAL = ["start3", "start4", "layout", "stars"];      // absents des scénarios faits avant la 1.17.0
+const toSend = (s) => ({ ...s, scenes: s.scenes.map((x) => ({ ...x, ...Object.fromEntries(NUMBERS.map((k) => [k, Number(x[k]) || 0])),
+  ...Object.fromEntries(OPTIONAL.filter((k) => k in x).map((k) => [k, Number(x[k]) || 0])) })) });
 
 function VideoCard({ v, lib, project, files, catalog, added, target, onQueued, onDirty, onChange, onRemoved, onUse }) {
   const run = useRun();
@@ -114,7 +148,7 @@ function VideoCard({ v, lib, project, files, catalog, added, target, onQueued, o
       {v.result && <video className="vid-result" src={v.result.url} controls playsInline preload="metadata" />}
       {v.result && v.status !== "done" && !active(v) && <span className="small muted">C'est la dernière version fabriquée : elle ne tient pas compte des changements faits depuis.</span>}
       {v.result && changed && <span className="small muted">Vos changements ne sont pas encore dans cette vidéo.</span>}
-      {!active(v) && !open && <ol className="small vid-summary">{s.scenes.map((x, i) => <li key={i}>{SCENES[x.type]}{x.text ? ` : ${x.text}` : ""} <span className="muted">({x.duration} s)</span></li>)}</ol>}
+      {!active(v) && !open && <ol className="small vid-summary">{s.scenes.map((x, i) => <li key={i}>{SCENES[x.type] || x.type}{x.text ? ` : ${x.text}` : ""} <span className="muted">({x.duration} s)</span></li>)}</ol>}
       {!active(v) && lib && <MusicPicker v={v} lib={lib} onChange={onChange} />}
       {v.notes.map((n, i) => <span key={i} className="small muted">{n}</span>)}
       {!active(v) && styled && <LookEditor v={v} scenario={s} look={look || v.look} project={project} lib={files} catalog={catalog}
@@ -159,6 +193,9 @@ export function VideoDialog({ project, media, target, onQueued, onUse, onClose }
   const [music, setMusic] = useState(null);
   const [songs, setSongs] = useState(false);
   const [auto, setAuto] = useState(true);
+  // Avis et chiffres saisis : gardés dans le projet, les seuls que les vidéos peuvent afficher.
+  const [proofs, setProofs] = useState({ reviews: project.reviews || "", figures: project.figures || "" });
+  const saved = useRef({ reviews: project.reviews || "", figures: project.figures || "" });
   const dirty = useRef(new Set());
   const fileRef = useRef();
   const listRef = useRef();
@@ -210,6 +247,12 @@ export function VideoDialog({ project, media, target, onQueued, onUse, onClose }
   const toggle = (id) => set({ media_ids: f.media_ids.includes(id) ? f.media_ids.filter((x) => x !== id) : [...f.media_ids, id] });
   const generate = async (mode) => {
     setBusy(mode); setNote("");
+    if (proofs.reviews !== saved.current.reviews || proofs.figures !== saved.current.figures) {
+      const p = await run(() => api.patch(`/projects/${project.id}`, proofs));
+      if (!p) { setBusy(""); return; }
+      saved.current = { reviews: p.reviews, figures: p.figures };
+      setProofs(saved.current);
+    }
     const r = await run(() => api.post(`/projects/${project.id}/videos`, { ...f, mode, music: auto, duration: Number(f.duration) || 15, media_ids: f.media_ids.filter((id) => id !== f.logo_id) }), "3 scénarios à relire");
     if (!alive.current) return;
     setBusy("");
@@ -253,6 +296,14 @@ export function VideoDialog({ project, media, target, onQueued, onUse, onClose }
               <option value="">Trois thèmes différents</option>
               {Object.entries(status.looks.themes).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           </div>
+          <details className="vid-proofs" open={Boolean(proofs.reviews || proofs.figures)}>
+            <summary className="small"><b>Avis et chiffres (facultatif)</b></summary>
+            <p className="small muted" style={{ margin: "6px 0" }}>Claude ne peut afficher que ceux écrits ici, tels quels, et ne les invente jamais. N'écrivez que des avis réellement publiés et des chiffres exacts. Ils sont gardés pour les prochaines vidéos du projet.</p>
+            <div className="vid-fields">
+              <label className="field">Avis, un par ligne : texte — auteur<textarea id="vid-reviews" className="textarea" rows={3} maxLength={3000} value={proofs.reviews} onChange={(e) => setProofs({ ...proofs, reviews: e.target.value })} placeholder="Le meilleur jeu de soirée de l'année — Camille" /></label>
+              <label className="field">Chiffres, un par ligne<textarea id="vid-figures" className="textarea" rows={3} maxLength={3000} value={proofs.figures} onChange={(e) => setProofs({ ...proofs, figures: e.target.value })} placeholder="50 000 joueurs chaque semaine" /></label>
+            </div>
+          </details>
           <label className="field">Consigne pour Claude (facultative)<textarea className="textarea" style={{ minHeight: 56 }} maxLength={2000} value={f.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder="« tutoie », « insiste sur les parties entre amis »…" /></label>
           {music && (
             <div className="field"><span className="label">Musique</span>

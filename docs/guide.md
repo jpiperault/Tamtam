@@ -195,8 +195,8 @@ Reels ou Shorts à partir de vos captures et de vos vidéos.
    (obligatoire), vos captures et quelques images de chaque vidéo ; il n'entend pas le son et ne voit pas la vidéo
    entière. Une demande compte comme une rédaction dans la limite quotidienne. Les scénarios types ne regardent pas
    vos médias.
-4. Relisez le scénario. **Modifier** permet de changer les textes, les durées, l'ordre des scènes, l'extrait utilisé
-   (seconde de départ), la position du texte et le son. **Aperçu et apparence** montre chaque scène et permet de
+4. Relisez le scénario. **Modifier** permet de changer le type de chaque scène, sa mise en page, les textes, les
+   durées, l'ordre des scènes, l'extrait utilisé (seconde de départ), la position du texte et le son. **Aperçu et apparence** montre chaque scène et permet de
    changer son style (voir « Choisir l'apparence d'une vidéo »).
 5. Cliquez sur **Fabriquer la vidéo**. Cela prend plusieurs minutes. Vous pouvez continuer votre post ou fermer la
    page : la fabrication continue. Les vidéos sont fabriquées une par une.
@@ -211,6 +211,49 @@ Bon à savoir :
 - Vérifiez toujours qu'aucun texte ne cache le jeu et que rien de personnel n'apparaît à l'écran.
 - « Refaire la vidéo » garde l'ancienne dans la médiathèque, car un post peut l'utiliser.
 - Si la fenêtre indique que la RAM est insuffisante, un administrateur doit l'augmenter dans Hangar (voir DEPLOY.md).
+
+### Les scènes d'une vidéo
+
+Chaque scène a un type. Dans **Modifier**, la liste **Type** permet d'en changer, et **Mise en page** propose
+plusieurs variantes pour certains types.
+
+| Type | Ce qu'il montre |
+|---|---|
+| Accroche | Une phrase forte pour ouvrir ; un média facultatif derrière (flou, net ou dans un cadre) |
+| Média dans un cadre | Un média dans un téléphone ou un cadre ; texte en haut, en bas, ou cadre penché |
+| Zoom | Un média, puis un zoom vers le point important |
+| Plein écran | Un média sur tout l'écran, avec un texte court |
+| Deux médias | Deux médias côte à côte ou l'un sous l'autre |
+| Capture qui défile | Une capture plus haute que l'écran (page, boutique, liste), qui défile de haut en bas |
+| Mosaïque | 2 à 4 médias en grille, qui arrivent l'un après l'autre |
+| Avant / après | Deux médias comparés par un rideau qui glisse, avec deux étiquettes facultatives |
+| Repère sur un détail | Un média avec un cercle ou une flèche sur le point important (réglé de 0 à 1 en largeur et en hauteur) |
+| Liste | Un titre puis 2 à 5 points, avec des numéros ou des coches |
+| Compte à rebours | 3, 2, 1, puis votre texte ; un média facultatif apparaît à la fin |
+| Avis | Un avis réel, son auteur et, si vous l'ajoutez, sa vraie note en étoiles |
+| Chiffre | Un nombre qui compte jusqu'à sa valeur, avec sa légende |
+| Texte seul | Un grand texte : centré, mots surlignés ou affiche |
+| Fin | Logo, nom et appel à l'action : centrée, en bandeau ou avec un grand logo |
+
+- **Texte en sous-titres, mot par mot** (scènes avec un média) : le texte apparaît quelques mots à la fois et le mot
+  du moment est surligné. C'est utile pour une phrase de 5 à 12 mots, sur une scène d'au moins 2,5 secondes.
+- Claude varie les types de scènes et les mises en page entre les scénarios. Les scénarios types ajoutent une
+  mosaïque quand vous choisissez au moins 3 images.
+
+**Avis et chiffres.** Dans la fenêtre **Créer une vidéo**, ouvrez **Avis et chiffres** et écrivez-en un par ligne :
+un avis sous la forme « texte — auteur », un chiffre sous la forme « 50 000 joueurs chaque semaine ». Ils sont
+gardés dans le projet pour les prochaines vidéos.
+
+- Claude ne peut utiliser **que** ceux-là, mot pour mot. Un avis ou un chiffre qui n'y figure pas est retiré du
+  scénario, et une remarque l'indique. Claude n'ajoute jamais d'étoiles : ajoutez vous-même la note réelle dans la
+  scène.
+- N'écrivez que des avis réellement publiés (avec l'accord de leur auteur si besoin) et des chiffres exacts que vous
+  pouvez prouver. Une publicité trompeuse est interdite, et les réseaux peuvent retirer la vidéo.
+- Les scénarios types utilisent le premier avis et le premier chiffre de la liste. Un avis de plus de 200 caractères
+  n'est jamais coupé : il n'est pas utilisé.
+
+Tant que l'appli Android n'est pas mise à jour, elle affiche ces nouvelles scènes comme « inconnues » et les renvoie
+telles quelles, avec leurs réglages.
 
 ### Choisir l'apparence d'une vidéo
 

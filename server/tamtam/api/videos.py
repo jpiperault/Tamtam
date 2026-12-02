@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from .. import ai, log, media as media_mod
-from ..video import clips, director, look as look_mod, music as music_mod, runner, scenario as sc
+from ..video import clips, director, look as look_mod, music as music_mod, proofs, runner, scenario as sc
 from ..video.look import Look
 from ..video.scenario import Scenario, ScenarioError
 from .ai import _settings, _used_today
@@ -141,7 +141,8 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
     await conn.commit()      # pas de transaction ouverte pendant la lecture des vidéos et l'appel à Claude
     brief = {"name": project["name"], "description": project["description"], "cta": body.cta.strip(),
              "duration": body.duration, "instructions": body.instructions,
-             "recent": list(dict.fromkeys(recent)), "theme": body.theme}
+             "recent": list(dict.fromkeys(recent)), "theme": body.theme,
+             "reviews": proofs.lines(project.get("reviews", "")), "figures": proofs.lines(project.get("figures", ""))}
     data_dir = state.settings.data_dir
     note, source = "", "modèle"
     try:
@@ -181,8 +182,12 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
     themes = look_mod.vary([t for *_, t in scenarios], recent, body.theme)
     for (x, song, _), theme in zip(scenarios, themes):
         x.style = look_mod.BASE.get(theme, theme)
+        checked = []
+        if real:
+            x, checked = proofs.check(x, brief["reviews"], brief["figures"])
         try:
             x, notes = sc.clean(x, media)
+            notes = checked + notes
         except ScenarioError:
             rejected += 1
             continue

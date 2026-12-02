@@ -208,3 +208,73 @@ body { width: 1080px; height: 1920px; overflow: hidden; background: #000; font-f
 #stage.fr-photo .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 22px solid #FFFDF8; border-bottom-width: 64px; border-radius: 4px; overflow: visible; box-shadow: 0 22px 34px rgba(30,20,10,.35); }
 #stage.fr-dore .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 4px solid var(--accent); border-radius: 0; box-shadow: none; }
 #stage.fr-aucun .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 0; border-radius: 0; box-shadow: none; }
+
+/* --- Étape 2 : variantes de mise en page et nouvelles scènes. Zones sûres : 215 px en haut, 1520 px en bas. */
+.txt.left { text-align: left; }
+.txt.hl span { background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 55% / 0% 100%; color: var(--onaccent); padding: 0 .12em; margin: .04em 0;
+  -webkit-text-stroke: 0 !important; text-shadow: none !important; box-decoration-break: clone; }
+.txt.poster { line-height: .98; }
+.poster-rule { position: absolute; left: 70px; top: 1420px; width: 880px; height: 18px; background: var(--accent); transform-origin: 0 50%; }
+.txt.boxed { background: var(--accent); color: var(--onaccent) !important; text-shadow: none !important; padding: 50px 54px; height: auto; top: 50%; transform: translateY(-50%); left: 80px; width: 920px; border-radius: 28px; }
+.bd .txt.boxed { -webkit-text-stroke: 0; }
+.txt.said span.now { background: var(--accent); color: var(--onaccent); border-radius: .14em; padding: 0 .1em; -webkit-text-stroke: 0; text-shadow: none; }
+.txt.said { text-align: center; }
+.txt.panel.said span.now { background: none; color: inherit; text-decoration: underline; text-decoration-thickness: .12em; text-underline-offset: .14em; }
+
+.end1 { flex-direction: row; flex-wrap: wrap; align-content: center; gap: 44px; }
+.end1 .logo { width: 200px; height: 200px; }
+.end1 .name { flex: 1; min-width: 0; text-align: left; font-size: 84px; }
+.end1 .cta { flex-basis: 100%; font-size: 64px; padding: 42px 40px; }
+.end1 .cta::after { content: " →"; }
+.end2 { gap: 40px; }
+.halo { position: relative; width: 420px; height: 420px; display: grid; place-items: center; }
+.halo .logo { width: 330px; height: 330px; position: relative; }
+.ring { position: absolute; inset: 0; border-radius: 50%; background: repeating-conic-gradient(var(--accent) 0 10deg, transparent 10deg 20deg); opacity: .55;
+  -webkit-mask: radial-gradient(circle, transparent 62%, #000 63%); mask: radial-gradient(circle, transparent 62%, #000 63%); }
+
+.card.scroll { overflow: hidden; }
+.card.scroll .screen { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+.card.scroll .screen img { position: absolute; left: 0; top: 0; width: 100%; height: auto; inset: auto; object-fit: initial; transform-origin: 50% 0; }
+.card.tile { border-radius: 30px; }
+.card.compare { overflow: hidden; }
+.card.compare img { object-fit: cover; }
+.split { position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px; background: #fff; box-shadow: 0 0 24px rgba(0,0,0,.5); }
+.split::after { content: ""; position: absolute; top: 50%; left: 50%; width: 76px; height: 76px; margin: -38px; border-radius: 50%; background: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.tag { position: absolute; top: 26px; padding: 14px 26px; font: 700 40px/1 Inter, sans-serif; color: #fff; background: rgba(0,0,0,.72); border-radius: 16px; }
+.tag.l { left: 26px; } .tag.r { right: 26px; }
+
+.items { position: absolute; left: 80px; width: 860px; display: flex; flex-direction: column; justify-content: center; gap: .5em; color: var(--ink); }
+.item { display: flex; align-items: center; gap: .55em; line-height: 1.1; }
+.item span { overflow-wrap: anywhere; min-width: 0; }
+.bullet { flex: none; width: 1.5em; height: 1.5em; border-radius: 50%; display: grid; place-items: center; font-size: .8em; background: var(--accent); color: var(--onaccent); }
+.cover { position: absolute; inset: 0; background: var(--bg); }
+.count { position: absolute; left: 360px; width: 360px; top: 680px; height: 360px; display: grid; place-items: center; font-size: 460px; line-height: 1; color: var(--ink); white-space: nowrap; }
+.count-ring { position: absolute; left: 240px; top: 560px; width: 600px; height: 600px; border-radius: 50%; opacity: .9;
+  -webkit-mask: radial-gradient(circle, transparent 66%, #000 67%); mask: radial-gradient(circle, transparent 66%, #000 67%); }
+svg.mark { position: absolute; inset: 0; width: 1080px; height: 1920px; overflow: visible; pointer-events: none; }
+svg.mark .line, svg.mark .head { fill: none; stroke: var(--mark, #FF3B30); stroke-width: 22; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 4px 8px rgba(0,0,0,.55)); }
+.th svg.mark .line, .th svg.mark .head, .custom svg.mark .line, .custom svg.mark .head { stroke: var(--accent); }
+
+.quote { position: absolute; left: 90px; right: 90px; top: 330px; height: 1150px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 36px; color: var(--ink); }
+.quote .qtext { position: relative; left: auto; width: 100%; }
+.qmark { font-size: 300px; line-height: .6; height: 140px; color: var(--ink); }
+.quote.q1 { align-items: flex-start; text-align: left; }
+.stars { display: flex; gap: 14px; }
+.stars svg { width: 76px; height: 76px; }
+.stars .on path { fill: var(--accent); }
+.stars .off path { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+.who { font-size: 46px; font-weight: 700; opacity: .9; }
+.figure { position: absolute; left: 70px; right: 70px; top: 430px; height: 1050px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 30px; color: var(--ink); }
+.figure .big { position: relative; line-height: 1; white-space: nowrap; max-width: 940px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.figure .label { font-size: 64px; font-weight: 700; line-height: 1.15; max-width: 900px; }
+.figure.f1 { align-items: flex-start; text-align: left; }
+.figure.f1 .big { margin-bottom: 38px; }
+.figure.f1 .big::after { content: ""; position: absolute; left: 0; right: 0; bottom: -38px; height: 18px; background: var(--accent); }
+.bd .figure .label, .bd .who { -webkit-text-stroke: 9px #111; paint-order: stroke fill; }
+.bd .stars path { stroke: #111; stroke-width: 1.4; paint-order: stroke fill; }
+.bd .disp.big, .bd .disp.count, .bd .item span.disp, .bd .qmark { -webkit-text-stroke: 14px #111; paint-order: stroke fill; }
+.sport .disp { text-transform: uppercase; }
+.arcade .disp { font-variant-ligatures: none; }
+
+/* Néon : l'affiche est en haut, là où le halo est le plus clair ; le halo descend sous le texte. */
+#stage.neon:not(.custom) .scene:has(.poster), #stage.neon:not(.custom) .scene:has(.quote) { background: radial-gradient(circle at 85% 96%, var(--glow), #0A0A12 24%); }

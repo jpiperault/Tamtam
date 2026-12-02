@@ -1044,3 +1044,153 @@ def test_look_api(client, project, files, monkeypatch):  # noqa: F811
     for bad in ("/scene/..%2frender.py", "/fonts/..%2flook.py", "/fonts/%2e%2e/main.py", "/fonts/OFL.txt", "/scene/x.js"):
         r = client.get(bad)
         assert r.status_code == 404 or "from __future__" not in r.text, bad
+
+
+# --- 1.17.0 : nouvelles scènes, variantes, avis et chiffres saisis
+
+def test_new_scenes_clean():
+    m = {**MEDIA, "m3": {**IMG, "media_id": 3}, "m4": {**IMG, "media_id": 4}}
+    s, notes = sc.clean(Scenario(scenes=[
+        Scene(type="mosaique", media="", media2="m2", media3="m1", start3=4, media4="disparu", duration=2),
+        Scene(type="mosaique", media="m2", duration=2),
+        Scene(type="avant_apres", media="m2", duration=2, label=" Avant ", label2="x" * 50),
+        Scene(type="defile", media="m1", duration=2),
+        Scene(type="liste", text="Pourquoi", items=[" a ", "", "b", "c", "d", "e", "f"], duration=2, layout=9),
+        Scene(type="texte", text="t", layout=-3, stars=9, items=["x"], duration=2),
+        Scene(type="avis", text="x" * 250, stars=8, duration=2), Scene(type="fin", layout=2, duration=2)]), m)
+    a, b, c, d, e, f, g, h = s.scenes
+    assert (a.type, a.media, a.media2, a.media3, a.media4, a.start2) == ("mosaique", "m2", "m1", "", "", 4)
+    assert b.type == "telephone" and c.type == "telephone" and c.label == "Avant" and len(c.label2) == 30
+    assert d.type == "telephone" and e.items == ["a", "b", "c", "d", "e"] and e.layout == 1
+    assert (f.layout, f.stars, f.items) == (0, 5, []) and len(g.text) == 200 and g.stars == 5 and h.layout == 2
+    assert len(notes) == 4
+    for bad in (Scene(type="liste", text="t", items=["seul"]), Scene(type="compte"), Scene(type="chiffre")):
+        with pytest.raises(sc.ScenarioError):
+            sc.clean(Scenario(scenes=[bad.model_copy(update={"duration": 6})]), MEDIA)
+    # Un scénario d'avant la 1.17.0 garde ses valeurs et reçoit les nouvelles par défaut.
+    old = {"type": "plein", "media": "m1", "duration": 6, "text": "a"}
+    x = sc.clean(Scenario(scenes=[old]), MEDIA)[0].scenes[0]
+    assert (x.layout, x.words, x.items, x.mark, x.stars, x.media3) == (0, False, [], "cercle", 0, "")
+
+
+def test_proofs():
+    from tamtam.video import proofs
+    reviews = proofs.lines("« Le meilleur jeu de soirée. On rit du début à la fin » — Camille\n\n  Génial  ")
+    figures = proofs.lines("50 000 joueurs chaque semaine\n4,8/5 sur le Play Store\nTop 10 des jeux")
+    assert reviews == ["« Le meilleur jeu de soirée. On rit du début à la fin » — Camille", "Génial"]
+    assert proofs.figure_parts(figures[0]) == ("50 000", "joueurs chaque semaine")
+    assert proofs.figure_parts(figures[1]) == ("4,8/5", "sur le Play Store")
+    assert proofs.review_parts(reviews[0]) == ("Le meilleur jeu de soirée. On rit du début à la fin", "Camille")
+    keep = [Scene(type="avis", text="Le meilleur jeu de soirée.", sub="Camille", stars=5),
+            Scene(type="avis", text="Génial", duration=2), Scene(type="chiffre", text="50 000", sub="joueurs chaque semaine"),
+            Scene(type="chiffre", text="4,8/5", sub=""), Scene(type="chiffre", text="Top 10 des jeux")]
+    drop = [Scene(type="avis", text="Le meilleur jeu du monde", sub="Camille"), Scene(type="avis", text="Génial", sub="Marc"),
+            Scene(type="avis", text="Le"), Scene(type="chiffre", text="60 000", sub="joueurs chaque semaine"),
+            Scene(type="chiffre", text="50 000", sub="joueurs chaque jour")]
+    s, notes = proofs.check(Scenario(scenes=[*keep, *drop, Scene(type="fin")]), reviews, figures)
+    assert [x.text for x in s.scenes] == [x.text for x in keep] + [""] and len(notes) == len(drop)
+    assert all(x.stars == 0 for x in s.scenes)
+    s, _ = proofs.check(Scenario(scenes=drop), [], [])
+    with pytest.raises(sc.ScenarioError):
+        sc.clean(s, MEDIA)
+
+
+def test_offline_proofs():
+    m = {"m1": VID, "m2": IMG, "m3": {**IMG, "media_id": 3}, "m4": {**IMG, "media_id": 4}}
+    found = sc.offline({"name": "Jeu", "description": "Un jeu.", "cta": "", "duration": 20,
+                        "reviews": ["x" * 210 + " — Trop long", "Génial — Léa"], "figures": ["50 000 joueurs"]}, m)
+    types = [[x.type for x in s.scenes] for s in found]
+    assert "chiffre" in types[0] and "avis" in types[1] and "mosaique" in types[2]
+    avis = next(x for x in found[1].scenes if x.type == "avis")
+    chiffre = next(x for x in found[0].scenes if x.type == "chiffre")
+    assert (avis.text, avis.sub, chiffre.text, chiffre.sub) == ("Génial", "Léa", "50 000", "joueurs")
+    for s in found:
+        s, _ = sc.clean(s, m)
+        assert s.scenes[-1].type == "fin" and abs(sc.total(s) - 20) <= 2
+
+
+def test_engine_knows_scenes(tmp_path):
+    js = (render.SCENE_DIR / "scene.js").read_text()
+    block = js[js.index("const BUILD = {"):js.index("window.init")]
+    assert set(sc.SCENES) <= set(re.findall(r"^  ([a-z_]+)\(root", block, re.M))
+    source = Path(__file__).parents[2] / "web/src/pages/VideoDialog.jsx"       # absent de l'image Docker
+    dialog = source.read_text() if source.is_file() else ""
+    for kind, n in sc.LAYOUTS.items() if dialog else ():
+        row = re.search(rf"\b{kind}: \[([^\]]*)\]", dialog).group(1)
+        assert row.count('"') == 2 * n, kind
+    s = Scenario(scenes=[Scene(type="mosaique", media="m1", media2="m2", media3="m2", duration=6)])
+    spec = render.build_spec({"name": "Jeu", "color": "#112233"}, s, {"m1": {**IMG, "file": "a.png"},
+                                                                    "m2": {**IMG, "file": "b.png"}}, tmp_path, tmp_path)
+    assert spec["scenes"][0]["m3"]["url"] == "/media/b.png" and "m4" not in spec["scenes"][0]
+
+
+@tools
+def test_new_scenes_draw(tmp_path):
+    """Le moteur dessine chaque nouvelle scène et chaque variante sans erreur, avec chaque thème."""
+    from playwright.sync_api import sync_playwright
+    Image.new("RGB", (600, 2400), "#3366cc").save(tmp_path / "long.png")
+    Image.new("RGB", (900, 600), "#cc6633").save(tmp_path / "large.png")
+    m = {"m1": {**IMG, "width": 600, "height": 2400, "file": "long.png"}, "m2": {**IMG, "width": 900, "height": 600, "file": "large.png"}}
+    scenes = [Scene(type="defile", media="m1", text="Défile", duration=2), Scene(type="mosaique", media="m1", media2="m2", media3="m2", duration=2),
+              Scene(type="avant_apres", media="m2", media2="m1", label="Avant", label2="Après", duration=2),
+              Scene(type="liste", text="Liste", items=["un", "deux"], layout=1, duration=2), Scene(type="compte", text="Go", media="m2", duration=3),
+              Scene(type="compte", text="Go", duration=3), Scene(type="pointe", media="m2", mark="fleche", duration=2),
+              Scene(type="pointe", media="m2", text="Ici", duration=2, focus_x=0.9, focus_y=0.1),
+              Scene(type="avis", text="Très bien", sub="Léa", stars=4, layout=1, duration=2), Scene(type="chiffre", text="4,8/5", sub="note", duration=2),
+              Scene(type="chiffre", text="Top 10", layout=1, duration=2), Scene(type="plein", media="m2", text="un deux trois quatre cinq", words=True, duration=2)]
+    variants = [Scene(type=t, text="Texte", media="m2" if t in ("accroche", "telephone") else "", layout=i, duration=1.5)
+                for t in ("texte", "accroche", "telephone", "fin") for i in range(3)]
+    errors = []
+    with sync_playwright() as p:
+        b = p.chromium.launch(args=["--disable-dev-shm-usage"])
+        page = b.new_page(viewport={"width": 1080, "height": 1920})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        roots = {"scene": render.SCENE_DIR, "fonts": render.FONT_DIR, "media": tmp_path, "frames": tmp_path}
+        page.route("**/*", lambda r: r.fulfill(path=str(f)) if (f := render.resolve(r.request.url, roots)) else r.abort())
+        page.goto("http://render.local/scene/index.html")
+        for theme in lk.THEMES:
+            for group in (scenes, variants):
+                s = Scenario.model_construct(title="", style=lk.BASE.get(theme, theme), scenes=group)
+                spec = render.build_spec({"name": "Jeu", "color": "#6C3BD1"}, s, m, tmp_path, tmp_path, {"theme": theme})
+                total = page.evaluate("s => window.init(s)", spec)
+                for k in range(int(total * 4)):
+                    page.evaluate("t => window.seek(t)", k / 4)
+        b.close()
+    assert not errors, errors[:3]
+
+
+def test_claude_proofs(client, project, files, monkeypatch):  # noqa: F811
+    """Claude ne garde que les avis et chiffres saisis dans le projet ; ils sont nettoyés à l'enregistrement."""
+    pid = project["id"]
+    m = upload(client, pid, "jeu.mp4", (files / "jeu.mp4").read_bytes())
+    p = ok(client.patch(f"/api/v1/projects/{pid}", json={"description": "Un jeu.", "reviews": "  Génial — Léa \n\n" + "x\n" * 20,
+                                                          "figures": "50 000 joueurs"}))
+    assert p["reviews"].split("\n")[0] == "Génial — Léa" and len(p["reviews"].split("\n")) == 10
+    ok(client.patch(f"/api/v1/projects/{pid}", json={"reviews": "Génial — Léa"}))
+    key = f"m{m['id']}"
+    plein = Scene(type="plein", media=key, duration=3).model_dump()
+    scenes = [plein, {**plein, "type": "avis", "media": "", "text": "Génial", "sub": "Léa", "stars": 5},
+              {**plein, "type": "avis", "media": "", "text": "Incroyable"}, {**plein, "type": "chiffre", "media": "", "text": "50 000", "sub": "joueurs"},
+              {**plein, "type": "fin", "media": ""}]
+    reply, calls = {"videos": [{"title": "A", "style": "sport", "music": "", "scenes": scenes}], "note": ""}, []
+
+    async def fake(_client, model, base):
+        calls.append(base)
+        return SimpleNamespace(stop_reason="end_turn", model=model, usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+                               content=[SimpleNamespace(type="text", text=json.dumps(reply))])
+
+    monkeypatch.setattr(ai, "_call", fake)
+    settings = {"model": "claude-opus-5-5", "daily_limit": 50}
+    ok(client.put("/api/v1/admin/ai", json={**settings, "api_key": "sk-ant-test"}))
+    try:
+        r = ok(client.post(f"/api/v1/projects/{pid}/videos", json={"mode": "claude", "media_ids": [m["id"]]}), 201)
+        v = r["videos"][0]
+        assert [x["type"] for x in v["scenario"]["scenes"]] == ["plein", "avis", "chiffre", "fin"]
+        assert v["scenario"]["scenes"][1]["stars"] == 0 and any("avis absent" in n for n in v["notes"])
+        text = [b["text"] for b in calls[0]["messages"][0]["content"] if b["type"] == "text"][-1]
+        assert '"Génial — Léa"' in text and '"50 000 joueurs"' in text
+        # L'utilisateur peut lui-même ajouter la note réelle.
+        sc2 = {**v["scenario"], "scenes": [{**x, "stars": 5} if x["type"] == "avis" else x for x in v["scenario"]["scenes"]]}
+        assert ok(client.put(f"/api/v1/videos/{v['id']}", json=sc2))["scenario"]["scenes"][1]["stars"] == 5
+    finally:
+        ok(client.put("/api/v1/admin/ai", json={**settings, "api_key": ""}))

@@ -59,8 +59,25 @@ et sur ce que tu vois.
 - Reste adapté aux règles des réseaux. Si un média montre une information personnelle (nom réel, numéro, adresse, \
 conversation) ou un contenu réservé aux adultes, ne l'utilise pas et signale-le dans note.
 - 4 à 8 scènes de 1,2 à 5 secondes, dont une scène « fin » en dernier, pour une durée totale proche de celle demandée.
-- Champs sans objet : chaîne vide, 0 pour start et start2, 0.5 pour focus_x et focus_y, 1 pour zoom, « auto » pour \
-fit, « bas » pour place, false pour sound.
+- Varie la mise en scène : n'utilise pas deux fois le même type de scène d'affilée, et essaie dans chaque scénario au \
+moins une scène autre que plein, telephone, texte et fin quand les médias s'y prêtent (defile pour une capture plus \
+haute que l'écran, mosaique pour 3 ou 4 médias, pointe pour montrer un bouton ou un détail visible sur l'image).
+- layout choisit une variante de mise en page (0, 1 ou 2) pour texte, accroche, telephone et fin, (0 ou 1) pour \
+liste, avis et chiffre. Varie-les entre les scénarios.
+- words = true affiche le texte en sous-titres, quelques mots à la fois (pour une phrase de 5 à 12 mots sur une scène \
+d'au moins 2,5 s).
+- avis et chiffre : uniquement à partir de avis_saisis et chiffres_saisis, s'ils ne sont pas vides. Pour un avis, text \
+reprend mot pour mot tout ou partie de l'avis (au moins une phrase entière) et sub l'auteur tel qu'il est écrit, ou \
+vide. Pour un chiffre, text est le nombre exactement comme il est écrit (« 50 000 », « 4,8/5 ») et sub le reste de la \
+ligne tel quel. stars vaut toujours 0 : l'utilisateur ajoute lui-même une note réelle. Un avis ou une note \
+n'apparaît jamais dans une autre scène.
+- liste : 2 à 5 points de 6 mots au plus dans items, tirés de la présentation.
+- avant_apres : seulement si deux médias montrent vraiment un avant et un après (par exemple deux versions d'un \
+écran) ; label et label2 en 1 ou 2 mots.
+- compte : text est ce qui arrive après « 3, 2, 1 », durée d'au moins 3 s.
+- Champs sans objet : chaîne vide, 0 pour start, start2, start3, start4, layout et stars, 0.5 pour focus_x et \
+focus_y, 1 pour zoom, « auto » pour fit, « bas » pour place, « cercle » pour mark, false pour sound et words, liste \
+vide pour items.
 - Écris dans la langue de la présentation, sauf consigne contraire.
 - music : l'identifiant du morceau de la liste <musiques> qui va le mieux avec l'angle et le rythme, d'après son ambiance et sa description (tu ne l'entends pas). Varie les morceaux entre les scénarios si plusieurs conviennent. Chaîne vide si la liste est vide ou si l'utilisateur ne veut pas de musique. Le volume baisse tout seul quand on entend le jeu : garde quand même le son du jeu (sound) seulement là où il est utile.
 
@@ -71,6 +88,10 @@ note : une ou deux phrases si quelque chose mérite l'attention de l'utilisateur
 def schema(ids: list[str], music: list[str] | None = None) -> dict:
     text, num, mid = {"type": "string"}, {"type": "number"}, {"type": "string", "enum": ["", *ids]}
     scene = ai._obj({"type": {"type": "string", "enum": list(SCENES)}, "duration": num, "text": text, "sub": text,
+                     "layout": {"type": "integer"}, "words": {"type": "boolean"},
+                     "media3": mid, "media4": mid, "start3": num, "start4": num,
+                     "items": {"type": "array", "items": text}, "label": text, "label2": text,
+                     "mark": {"type": "string", "enum": ["cercle", "fleche"]}, "stars": {"type": "integer"},
                   "media": mid, "media2": mid, "start": num, "start2": num,
                   "fit": {"type": "string", "enum": ["auto", "remplir", "entier"]},
                   "place": {"type": "string", "enum": ["bas", "haut"]},
@@ -114,7 +135,8 @@ def build_content(project: dict, media: dict[str, dict], tracks: list[dict] | No
                     blocks += [{"type": "text", "text": f"{mid} à {t:g} s"}, _block(out)]
     info = {"nom": project["name"], "presentation": project["description"], "appel_a_l_action": project["cta"],
             "duree_visee_s": project["duration"], "themes_recents": project.get("recent", [])[:6],
-            "theme_impose": project.get("theme", "")}
+            "theme_impose": project.get("theme", ""), "avis_saisis": project.get("reviews", []),
+            "chiffres_saisis": project.get("figures", [])}
     songs = [{"id": f"t{t['id']}", "titre": t["title"], "ambiance": MOODS[t["mood"]], "description": t["description"],
               "duree_s": round(t["duration_s"])} for t in tracks or []]
     blocks.append({"type": "text", "text": "<musiques>\n" + json.dumps(songs, ensure_ascii=False) + "\n</musiques>\n\n"

@@ -1,5 +1,28 @@
 # Journal
 
+## 1.17.0 — 2 décembre 2026
+
+- **8 nouveaux types de scènes** : capture qui défile, mosaïque de 2 à 4 médias, avant/après avec un rideau, liste
+  animée, compte à rebours, cercle ou flèche sur un détail, avis et chiffre.
+- **Sous-titres mot par mot** pour les scènes avec un média, et **plusieurs mises en page** pour l'accroche, le média
+  dans un cadre, le texte seul, la liste, l'avis, le chiffre et l'écran de fin (3 écrans de fin au choix).
+- **Avis et chiffres saisis par vous** dans le projet : ce sont les seuls que les vidéos peuvent afficher. Ceux que
+  Claude propose sont comparés à vos lignes et retirés s'ils n'y sont pas ; Claude ne met jamais d'étoiles.
+- Claude varie les types de scènes et les mises en page. Les scénarios types utilisent vos avis et chiffres, et une
+  mosaïque à partir de 3 images.
+- Technique : migration 0020 (`projects.reviews`, `projects.figures`), `video/proofs.py`, nouveaux champs de scène
+  avec une valeur par défaut (`layout`, `words`, `media3`, `media4`, `start3`, `start4`, `items`, `label`, `label2`,
+  `mark`, `stars`). Les anciens scénarios ne changent pas. L'appli Android affiche les nouvelles scènes comme inconnues
+  et les renvoie telles quelles.
+
+Vérifié : 103 tests dans l'image finale, 11 contrôles dans le navigateur pour les nouvelles scènes (dont une vraie
+vidéo de 15 s avec liste, flèche et défilement) et les 23 contrôles de la 1.16.0. Le moteur dessine chaque nouvelle
+scène et chaque variante sans erreur avec les 11 thèmes. Contraste d'au moins 3 pour les 6 354 textes mesurés (11
+thèmes, 6 couleurs, fonds et polices), minimum 3,11 ; textes très longs sans dépassement. Mémoire hors cache sur une
+vidéo de 15 s : 644 Mo contre 621 Mo avec les anciennes scènes (Punch), 628 contre 615 Mo (Bande dessinée). **Pas
+encore vérifié** : scénarios écrits par le vrai Claude avec les nouvelles scènes, vraie appli Android, Hangar, Safari
+et Firefox.
+
 ## 1.16.0 — 30 novembre 2026
 
 - **8 nouveaux thèmes de vidéo**, en plus de Punch, Clair et Néon : Bande dessinée, Magazine, Arcade pixel, Dégradé

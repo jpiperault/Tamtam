@@ -39,7 +39,8 @@ def build_spec(project: dict, scenario: Scenario, media: dict[str, dict], folder
     scenes = []
     for i, sc in enumerate(scenario.scenes):
         d = sc.model_dump()
-        for slot, (mid, start) in {"m1": (sc.media, sc.start), "m2": (sc.media2, sc.start2)}.items():
+        for slot, (mid, start) in {"m1": (sc.media, sc.start), "m2": (sc.media2, sc.start2),
+                                    "m3": (sc.media3, sc.start3), "m4": (sc.media4, sc.start4)}.items():
             m = media.get(mid)
             if not m:
                 continue

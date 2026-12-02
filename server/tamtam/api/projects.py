@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 
 from .. import media as media_mod, slots as slots_mod
 from ..ai import LANGUAGES
+from ..video import proofs
 from .common import current_user, fetchall, fetchone, get_conn, project_or_404, update_row
 
 router = APIRouter()
@@ -32,6 +33,8 @@ class ProjectPatch(BaseModel):
     archived: bool | None = None
     slots: list[dict] | None = Field(default=None, max_length=50)   # [{day: 0-6, time: "HH:MM"}]
     languages: list[str] | None = Field(default=None, max_length=10)   # la première : langue d'écriture
+    reviews: str | None = Field(default=None, max_length=3000)        # avis saisis, un par ligne (vidéos)
+    figures: str | None = Field(default=None, max_length=3000)        # chiffres saisis, un par ligne (vidéos)
 
 
 def _check_url(url: str | None) -> None:
@@ -77,8 +80,11 @@ async def patch_project(project_id: int, body: ProjectPatch, user=Depends(curren
         if any(code not in LANGUAGES for code in langs):
             raise HTTPException(422, "langue non prise en charge")
         data["languages"] = Jsonb(langs)
+    for key in ("reviews", "figures"):
+        if key in data:
+            data[key] = "\n".join(proofs.lines(data[key] or ""))
     await update_row(conn, "projects", project_id, data,
-                     {"name", "url", "description", "color", "archived", "slots", "languages"})
+                     {"name", "url", "description", "color", "archived", "slots", "languages", "reviews", "figures"})
     await conn.commit()
     return await project_or_404(conn, project_id)
 

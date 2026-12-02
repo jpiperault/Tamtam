@@ -5,7 +5,8 @@ import { Dialog, Icon } from "../ui.jsx";
 
 export const EMPTY = { theme: "", color: "", color2: "", font: "", background: "", bg_media: null, frame: "", anim: "", transition: "", pace: "" };
 const FIELDS = [["font", "Police"], ["background", "Fond"], ["frame", "Cadre des médias"], ["anim", "Arrivée du texte"], ["transition", "Transition"], ["pace", "Rythme"]];
-const NEEDS = ["telephone", "zoom", "plein", "duo"];
+const NEEDS = ["telephone", "zoom", "plein", "duo", "defile", "mosaique", "avant_apres", "pointe"];
+const PAIRS = ["duo", "avant_apres", "mosaique"];
 const W = 1080;
 const H = 1920;
 const num = (x, d) => { const n = Number(x); return Number.isFinite(n) ? n : d; };
@@ -22,12 +23,18 @@ export function previewSpec({ v, scenario, look, project, lib }) {
   };
   const scenes = scenario.scenes.map((s) => {
     const duration = Math.max(1, Math.min(12, num(s.duration, 2)));
-    const x = { ...s, duration, zoom: num(s.zoom, 1.5), focus_x: num(s.focus_x, 0.5), focus_y: num(s.focus_y, 0.5) };
+    const x = { ...s, duration, zoom: num(s.zoom, 1.5), focus_x: num(s.focus_x, 0.5), focus_y: num(s.focus_y, 0.5),
+      layout: Math.round(num(s.layout, 0)), stars: Math.round(num(s.stars, 0)), items: (s.items || []).map((i) => i.trim()).filter(Boolean).slice(0, 5) };
     const m1 = shot(s.media, s.start, duration);
     const m2 = shot(s.media2, s.start2, duration);
-    if (m1 && s.type !== "texte" && s.type !== "fin") x.m1 = m1;
-    if (m2 && s.type === "duo") x.m2 = m2;
-    if (s.type === "duo" && x.m1 && !x.m2) x.type = "telephone";
+    if (m1 && !["texte", "fin", "liste", "avis", "chiffre"].includes(s.type)) x.m1 = m1;
+    if (m2 && PAIRS.includes(s.type)) x.m2 = m2;
+    if (s.type === "mosaique") {
+      const more = [shot(s.media3, s.start3, duration), shot(s.media4, s.start4, duration)].filter(Boolean);
+      const all = [x.m1, x.m2, ...more].filter(Boolean);
+      [x.m1, x.m2, x.m3, x.m4] = all;
+    }
+    if (PAIRS.includes(s.type) && x.m1 && !x.m2) x.type = "telephone";
     if (NEEDS.includes(s.type) && !x.m1) x.type = "texte";
     return x;
   });

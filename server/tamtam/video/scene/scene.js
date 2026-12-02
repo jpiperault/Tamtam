@@ -212,6 +212,15 @@ function words(parent, text, size) {
   });
 }
 
+// Police du thème pour les textes des nouvelles scènes (chiffres, listes, compte à rebours).
+function display(e) {
+  const [family, ...weights] = FONT[opt("font")] || ["Inter", 700];
+  e.style.fontFamily = `"${family}", Inter, sans-serif`;
+  e.style.fontWeight = String(Math.max(...weights, 400));
+  e.classList.add("disp");
+  return e;
+}
+
 function shrink(box, maxH, min = 36) {
   let size = parseFloat(box.style.fontSize);
   const tooBig = () => [...box.children].reduce((h, c) => h + c.offsetHeight, 0) > maxH || box.scrollWidth > box.clientWidth;
@@ -225,12 +234,34 @@ function textBlock(root, sc, cls, size, maxH) {
   let sub = null;
   if (sc.sub) { sub = el("sub", box); sub.textContent = sc.sub; }
   shrink(box, maxH);
+  // Sous-titres mot par mot : quelques mots à la fois, le mot dit est surligné.
+  const groups = [];
+  if (sc.words && ws.length > 1) {
+    box.classList.add("said");
+    for (let i = 0; i < ws.length; i += 3) groups.push(ws.slice(i, i + 3));
+  }
+  const mark = cls.includes("hl");
   return {
     box,
-    update(t, first) {
+    update(t, first, d = sc.duration) {
+      if (groups.length) {
+        const span = Math.max(0.2, (d - 0.5) / ws.length), at = first ? 0 : Math.max(0, t - 0.15);
+        const cur = Math.min(ws.length - 1, Math.floor(at / span)), g = Math.floor(cur / 3);
+        ws.forEach((w, i) => {
+          const mine = Math.floor(i / 3) === g;
+          w.style.display = mine ? "" : "none";
+          w.classList.toggle("now", i === cur);
+          const k = clamp((at - Math.floor(i / 3) * 3 * span) / 0.18);
+          w.style.opacity = mine ? String(first ? 1 : clamp(k * 2)) : "0";
+          w.style.transform = mine && !first ? `translateY(${(1 - out(k)) * 24}px)` : "none";
+        });
+        if (sub) sub.style.opacity = String(first ? 0.92 : 0.92 * clamp((t - d * 0.6) / 0.35));
+        return;
+      }
       ws.forEach((w, i) => {
         // La toute première image sert souvent de miniature : son texte est visible dès le départ.
         const k = first ? 1 : clamp((t - 0.12 - i * 0.06) / 0.32);
+        if (mark) w.style.backgroundSize = `${100 * out(k)}% 100%`;
         const reveal = REVEAL[opt("anim")];
         if (reveal) {
           const [move, alpha] = reveal(k, i);
@@ -278,31 +309,79 @@ function card(root, m, area) {
 
 const BUILD = {
   accroche(root, sc, medias) {
+    if (sc.m1 && sc.layout === 1) {
+      // Média net en plein écran, texte dans un bloc de couleur au centre.
+      const im = el("fill", root, "img");
+      medias.push(media(sc.m1, [im]));
+      el("shade all", root);
+      const tx = textBlock(root, sc, "mid boxed", 112, 900);
+      return (t, d, first) => { im.style.transform = `scale(${1.04 + 0.06 * (t / d)})`; tx.update(t, first, d); };
+    }
+    if (sc.m1 && sc.layout === 2) return BUILD.telephone(root, { ...sc, layout: 0 }, medias, 128);
     if (sc.m1) {
       // Fond volontairement flou : le texte visible dans le jeu ne se mélange pas à l'accroche.
       const im = el("backdrop soft", root, "img");
       el("shade all", root);
       medias.push(media(sc.m1, [im]));
       const tx = textBlock(root, sc, "mid over", 128, 1000);
-      return (t, d, first) => { im.style.transform = `scale(${6.8 + 0.4 * (t / d)}) translate(-10px, -18px)`; tx.update(t, first); };
+      return (t, d, first) => { im.style.transform = `scale(${6.8 + 0.4 * (t / d)}) translate(-10px, -18px)`; tx.update(t, first, d); };
     }
     return BUILD.texte(root, sc, medias);
   },
   texte(root, sc) {
+    if (sc.layout === 1 || sc.layout === 2) {
+      // 1 : mots surlignés un à un, alignés à gauche. 2 : affiche, très grand texte en haut et sous-texte en bas.
+      const back0 = decor(root);
+      const tx = sc.layout === 1 ? textBlock(root, { ...sc, words: false }, "mid left hl", 128, 1000)
+        : textBlock(root, { ...sc, words: false }, "top poster", 170, 1080);
+      let rule;
+      if (sc.layout === 2) rule = el("poster-rule", root);
+      return (t, d, first) => {
+        back0(t, first);
+        if (rule) rule.style.transform = `scaleX(${first ? 1 : out((t - 0.1) / 0.5)})`;
+        tx.update(t, first, d);
+      };
+    }
     let a, b;
     const back0 = decor(root, () => { a = el("blob", root); b = el("blob", root); });
     const tx = textBlock(root, sc, "mid", 132, 1000);
     return (t, d, first) => {
       back0(t, first);
-      if (!a) { tx.update(t, first); return; }
+      if (!a) { tx.update(t, first, d); return; }
       a.style.transform = `translate(${-380 + t * 40}px, ${-260 + t * 30}px)`;
       b.style.transform = `translate(${600 - t * 40}px, ${1280 - t * 45}px)`;
-      tx.update(t, first);
+      tx.update(t, first, d);
     };
   },
-  telephone(root, sc, medias) {
-    const back0 = decor(root, () => { el("blob", root).style.transform = "translate(420px, 900px)"; });
-    const tx = textBlock(root, sc, "top", 84, 270);
+  telephone(root, sc, medias, size = 84) {
+    // Texte en bas : le rond décoratif passe en haut, pour ne pas éclaircir le fond derrière les mots.
+    const back0 = decor(root, () => { el("blob", root).style.transform = sc.layout === 1 ? "translate(420px, -520px)" : "translate(420px, 900px)"; });
+    if (sc.layout === 1) {
+      // Texte sous le média, au-dessus de la zone des boutons des réseaux.
+      const tx = textBlock(root, sc, "low", 84, 300);
+      const bottom = tx.box ? 1490 - tx.box.offsetHeight - 50 : 1640;
+      const { c, img } = card(root, sc.m1, { x: 60, y: 215, w: 900, h: bottom - 215 });
+      medias.push(media(sc.m1, [img]));
+      return (t, d, first) => {
+        back0(t, first);
+        c.style.transform = `translateY(${(1 - (first ? 1 : back(t / 0.6))) * -420}px) scale(${0.97 + 0.03 * (t / d)})`;
+        tx.update(t, first, d);
+      };
+    }
+    if (sc.layout === 2) {
+      // Cadre penché qui arrive par le côté.
+      const tx = textBlock(root, sc, "top", 84, 270);
+      const top = tx.box ? 215 + tx.box.offsetHeight + 80 : 250;
+      const { c, img } = card(root, sc.m1, { x: 120, y: top, w: 840, h: 1600 - top });
+      medias.push(media(sc.m1, [img]));
+      return (t, d, first) => {
+        const k = first ? 1 : back(t / 0.6);
+        back0(t, first);
+        c.style.transform = `translateX(${(1 - k) * 900}px) rotate(${-5 + 2 * (t / d)}deg)`;
+        tx.update(t, first, d);
+      };
+    }
+    const tx = textBlock(root, sc, "top", size, 270);
     const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
     const { c, img } = card(root, sc.m1, { x: 60, y: top, w: 900, h: 1640 - top });
     medias.push(media(sc.m1, [img]));
@@ -311,7 +390,7 @@ const BUILD = {
       back0(t, first);
       if (POSE[spec.style]) c.style.transform = `translateY(${(1 - k) * 420}px) ${POSE[spec.style] === "none" ? "" : POSE[spec.style]} scale(${0.97 + 0.03 * (t / d)})`;
       else c.style.transform = `perspective(2200px) translateY(${(1 - k) * 420}px) rotateY(${-9 + 11 * inOut(t / d)}deg) scale(${0.97 + 0.03 * (t / d)})`;
-      tx.update(t, first);
+      tx.update(t, first, d);
     };
   },
   zoom(root, sc, medias) {
@@ -325,7 +404,7 @@ const BUILD = {
       back0(t, first);
       c.style.transform = `translateY(${(1 - (first ? 1 : out(t / 0.5))) * 300}px)`;
       img.style.transform = `scale(${1 + (sc.zoom - 1) * inOut((t - 0.5) / Math.max(0.6, d * 0.5))})`;
-      tx.update(t, first);
+      tx.update(t, first, d);
     };
   },
   plein(root, sc, medias) {
@@ -344,7 +423,7 @@ const BUILD = {
     const still = sc.m1.kind === "image";
     return (t, d, first) => {
       if (still) im.style.transform = `scale(${1 + 0.06 * (t / d)})`;   // une vidéo bouge déjà toute seule
-      tx.update(t, first);
+      tx.update(t, first, d);
     };
   },
   duo(root, sc, medias) {
@@ -369,12 +448,12 @@ const BUILD = {
         const k = first ? 1 : back((t - i * 0.14) / 0.6), dir = i ? 1 : -1;
         c.style.transform = `translate(${dir * (1 - k) * 560}px, ${-dir * 14 * (t / d)}px) rotate(${dir * (wide ? 1 : 2.5) * (TILT[spec.style] ?? 1)}deg)`;
       });
-      tx.update(t, first);
+      tx.update(t, first, d);
     };
   },
   fin(root, sc, medias) {
     const back0 = decor(root, () => { el("blob", root).style.transform = "translate(90px, 500px)"; });
-    const box = el("end", root);
+    const box = el(`end${sc.layout ? ` end${sc.layout}` : ""}`, root);
     let logo;
     if (spec.logo) {
       logo = el("logo", box, "img");
@@ -386,7 +465,7 @@ const BUILD = {
     const name = el("name", box), cta = el("cta", box);
     name.textContent = spec.name;
     cta.textContent = sc.text || "Téléchargez l'appli";
-    if (themed()) {      // nom ou bouton très long : l'écran de fin reste dans la zone visible
+    if (themed() || sc.layout) {      // nom ou bouton très long : l'écran de fin reste dans la zone visible
       for (const [e, max] of [[name, 330], [cta, 200]]) {
         let size = parseFloat(getComputedStyle(e).fontSize);
         while (size > 40 && (e.offsetHeight > max || e.scrollWidth > e.clientWidth)) { size -= 4; e.style.fontSize = `${size}px`; }
@@ -394,12 +473,246 @@ const BUILD = {
     }
     const parts = [logo, name, cta];
     if (sc.sub) { const s = el("", box); s.style.fontSize = "42px"; s.textContent = sc.sub; parts.push(s); }
-    return (t, d, first) => { back0(t, first); parts.forEach((p, i) => {
+    let ring;
+    if (sc.layout === 2) {      // grand logo entouré d'un anneau qui tourne
+      const halo = el("halo", null);
+      box.prepend(halo);
+      ring = el("ring", halo);
+      halo.appendChild(logo);
+      parts[0] = halo;
+    }
+    return (t, d, first) => { back0(t, first); if (ring) ring.style.transform = `rotate(${t * 40}deg) scale(${first ? 1 : out(t / 0.6)})`; parts.forEach((p, i) => {
       const k = first ? 1 : clamp((t - 0.1 - i * 0.13) / 0.45);
       const pulse = p === cta ? 1 + 0.025 * Math.sin(Math.max(0, t - 0.9) * 5) : 1;
       p.style.opacity = String(clamp(k * 2));
       p.style.transform = `scale(${(0.7 + 0.3 * back(k)) * pulse})`;
     }); };
+  },
+
+  // --- Étape 2 : nouvelles scènes
+  defile(root, sc, medias) {
+    const back0 = decor(root);
+    const tx = textBlock(root, sc, "top", 84, 270);
+    const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
+    const m = sc.m1, fw = 760, fh = Math.min(1640 - top, 1400);
+    const c = el("card phone scroll", root);
+    Object.assign(c.style, { width: `${fw}px`, height: `${fh}px`, left: `${(W - fw) / 2}px`, top: `${top}px` });
+    const screen = el("screen", c), img = el("", screen, "img");
+    medias.push(media(m, [img]));
+    const ih = screen.clientWidth * m.h / m.w, travel = Math.max(0, ih - screen.clientHeight);
+    if (spec.style === "papier" && !spec.look?.frame || spec.look?.frame === "photo") el("tape", c);
+    return (t, d, first) => {
+      back0(t, first);
+      c.style.transform = `translateY(${(1 - (first ? 1 : back(t / 0.6))) * 420}px)`;
+      // Pause au début et à la fin pour qu'on lise le haut et le bas de la capture.
+      img.style.transform = travel ? `translateY(${-travel * inOut((t - 0.6) / Math.max(0.8, d - 1.2))}px)` : `scale(${1 + 0.05 * (t / d)})`;
+      tx.update(t, first, d);
+    };
+  },
+  mosaique(root, sc, medias) {
+    const back0 = decor(root);
+    const tx = textBlock(root, sc, "top", 84, 270);
+    const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
+    const list = [sc.m1, sc.m2, sc.m3, sc.m4].filter(Boolean), g = 24, x0 = 60, w = 960, h = 1640 - top;
+    const half = (w - g) / 2, hh = (h - g) / 2;
+    const cells = list.length === 2 ? [[x0, top, w, hh], [x0, top + hh + g, w, hh]]
+      : list.length === 3 ? [[x0, top, w, hh], [x0, top + hh + g, half, hh], [x0 + half + g, top + hh + g, half, hh]]
+      : [[x0, top, half, hh], [x0 + half + g, top, half, hh], [x0, top + hh + g, half, hh], [x0 + half + g, top + hh + g, half, hh]];
+    const tiles = list.map((m, i) => {
+      const c = el("card tile", root), [x, y, cw, ch] = cells[i];
+      Object.assign(c.style, { left: `${x}px`, top: `${y}px`, width: `${cw}px`, height: `${ch}px` });
+      const img = el("", c, "img");
+      medias.push(media(m, [img]));
+      return c;
+    });
+    const step = Math.min(0.35, (sc.duration - 0.8) / Math.max(1, tiles.length));
+    return (t, d, first) => {
+      back0(t, first);
+      tiles.forEach((c, i) => {
+        const k = first ? 1 : back((t - 0.1 - i * step) / 0.45);
+        c.style.opacity = String(first ? 1 : clamp(k * 3));
+        c.style.transform = `scale(${0.6 + 0.4 * k}) rotate(${(1 - k) * (i % 2 ? 6 : -6)}deg)`;
+      });
+      tx.update(t, first, d);
+    };
+  },
+  avant_apres(root, sc, medias) {
+    const back0 = decor(root);
+    const tx = textBlock(root, sc, "top", 84, 270);
+    const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
+    const area = { x: 60, y: top, w: 900, h: 1640 - top }, m = sc.m1;
+    const k0 = Math.min(area.w / m.w, area.h / m.h), w = m.w * k0, h = m.h * k0;
+    const c = el("card wide compare", root);
+    Object.assign(c.style, { width: `${w}px`, height: `${h}px`, left: `${area.x + (area.w - w) / 2}px`, top: `${area.y + (area.h - h) / 2}px` });
+    const after = el("", c, "img"), before = el("before", c, "img"), line = el("split", c);
+    medias.push(media(sc.m2, [after]), media(m, [before]));
+    const tags = [[sc.label, "l"], [sc.label2, "r"]].filter(([x]) => x).map(([x, side]) => { const e = el(`tag ${side}`, c); e.textContent = x; return [e, side]; });
+    return (t, d, first) => {
+      back0(t, first);
+      c.style.transform = `translateY(${(1 - (first ? 1 : out(t / 0.5))) * 300}px)`;
+      // Le rideau découvre « après » de droite à gauche, au milieu de la scène.
+      const k = inOut((t - d * 0.3) / Math.max(0.6, d * 0.45)), x = (1 - k) * 100;
+      before.style.clipPath = `inset(0 ${100 - x}% 0 0)`;
+      line.style.left = `${x}%`;
+      line.style.opacity = k > 0 && k < 1 ? "1" : "0";
+      tags.forEach(([e, side]) => { e.style.opacity = String(side === "l" ? clamp((x - 20) / 20) : clamp((80 - x) / 20)); });
+      tx.update(t, first, d);
+    };
+  },
+  liste(root, sc) {
+    const back0 = decor(root, () => { el("blob", root).style.transform = "translate(500px, 1100px)"; });
+    const tx = textBlock(root, sc, "top", 96, 300);
+    const top = tx.box ? 215 + tx.box.offsetHeight + 70 : 260;
+    const box = el("items", root);
+    Object.assign(box.style, { top: `${top}px`, height: `${1500 - top}px` });
+    const rows = sc.items.map((x, i) => {
+      const r = el("item", box), b = display(el("bullet", r)), l = display(el("", r, "span"));
+      b.textContent = sc.layout === 1 ? "✓" : String(i + 1);
+      l.textContent = x;
+      return r;
+    });
+    let size = 84 * (SIZE[opt("font")] || 1);
+    box.style.fontSize = `${size}px`;
+    const used = () => rows.reduce((h, r) => h + r.offsetHeight, 0) * 1.25;
+    while (size > 36 && (used() > 1500 - top || box.scrollWidth > box.clientWidth)) { size -= 4; box.style.fontSize = `${size}px`; }
+    const step = Math.min(0.7, (sc.duration - 1) / Math.max(1, rows.length));
+    return (t, d, first) => {
+      back0(t, first);
+      tx.update(t, first, d);
+      rows.forEach((r, i) => {
+        const k = first ? 1 : out((t - 0.4 - i * step) / 0.35);
+        r.style.opacity = String(k);
+        r.style.transform = `translateX(${(1 - k) * -120}px)`;
+      });
+    };
+  },
+  compte(root, sc, medias) {
+    let im = null;
+    if (sc.m1) {
+      im = el("fill", root, "img");
+      medias.push(media(sc.m1, [im]));
+      el("shade all", root);
+    }
+    // Avec un média : le fond du thème le cache pendant le compte, puis s'efface.
+    const cover = im ? el("cover", root) : null;
+    const back0 = decor(cover || root);
+    const ring = el("count-ring", root), num = display(el("count", root));
+    const tx = textBlock(root, sc, im ? "mid boxed" : "mid", im ? 112 : 128, im ? 900 : 1000);
+    const beat = Math.min(0.6, sc.duration * 0.2);
+    return (t, d, first) => {
+      back0(t, first);
+      const n = Math.floor(t / beat), k = (t % beat) / beat, done = n >= 3;
+      num.style.display = ring.style.display = done ? "none" : "";
+      if (!done) {
+        num.textContent = String(3 - n);
+        num.style.transform = `scale(${0.6 + 0.5 * back(k / 0.6)})`;
+        num.style.opacity = String(1 - clamp((k - 0.75) / 0.25));
+        ring.style.background = `conic-gradient(var(--accent) ${k * 360}deg, transparent 0)`;
+      }
+      const r = done ? out((t - 3 * beat) / 0.35) : 0;
+      if (cover) cover.style.opacity = String(1 - r);
+      if (tx.box) tx.box.style.visibility = done ? "visible" : "hidden";
+      if (im) im.style.transform = `scale(${1.15 - 0.15 * r})`;
+      tx.update(Math.max(0, t - 3 * beat), false, d - 3 * beat);
+    };
+  },
+  pointe(root, sc, medias) {
+    const back0 = decor(root);
+    const tx = textBlock(root, sc, "top", 84, 270);
+    const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
+    const { c, img } = card(root, sc.m1, { x: 60, y: top, w: 900, h: 1640 - top });
+    medias.push(media(sc.m1, [img]));
+    img.style.transformOrigin = `${sc.focus_x * 100}% ${sc.focus_y * 100}%`;
+    const px = parseFloat(c.style.left) + parseFloat(c.style.width) * sc.focus_x,
+      py = parseFloat(c.style.top) + parseFloat(c.style.height) * sc.focus_y;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "mark");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    root.appendChild(svg);
+    if (sc.mark === "fleche") {
+      // La flèche vient du côté le plus libre et s'arrête juste avant le point.
+      const dx = px < W / 2 ? 1 : -1, dy = py < H / 2 ? 1 : -1;
+      const sx = px + dx * 330, sy = py + dy * 360, ex = px + dx * 60, ey = py + dy * 60;
+      const a = Math.atan2(ey - sy, ex - sx), h = 70;
+      svg.innerHTML = `<path class="line" d="M${sx} ${sy} Q${sx} ${ey} ${ex} ${ey}"/>`
+        + `<path class="head" d="M${ex} ${ey} l${-h * Math.cos(a - 0.5)} ${-h * Math.sin(a - 0.5)} M${ex} ${ey} l${-h * Math.cos(a + 0.5)} ${-h * Math.sin(a + 0.5)}"/>`;
+    } else {
+      svg.innerHTML = `<ellipse class="line" cx="${px}" cy="${py}" rx="130" ry="110" transform="rotate(-8 ${px} ${py})"/>`;
+    }
+    const path = svg.querySelector(".line");
+    const head = svg.querySelector(".head"), len = path.getTotalLength();
+    path.style.strokeDasharray = `${len}`;
+    return (t, d, first) => {
+      back0(t, first);
+      const ready = first ? 1 : out(t / 0.5);
+      c.style.transform = `translateY(${(1 - ready) * 300}px)`;
+      svg.style.transform = `translateY(${(1 - ready) * 300}px)`;
+      const k = first ? 1 : inOut((t - 0.5) / 0.6);
+      path.style.strokeDashoffset = String(len * (1 - k));
+      if (head) head.style.opacity = String(k > 0.95 ? 1 : 0);
+      img.style.transform = `scale(${1 + 0.12 * inOut((t - 0.9) / Math.max(0.6, d - 1))})`;
+      tx.update(t, first, d);
+    };
+  },
+  avis(root, sc) {
+    const back0 = decor(root, () => { el("blob", root).style.transform = "translate(-300px, 1200px)"; });
+    const box = el(`quote${sc.layout === 1 ? " q1" : ""}`, root), mark = display(el("qmark", box));
+    mark.textContent = "“";
+    const body = el("txt qtext", box);
+    const ws = words(body, sc.text, Math.round(92 * (SIZE[opt("font")] || 1)));
+    const stars = [];
+    if (sc.stars) {
+      const row = el("stars", box);
+      for (let i = 0; i < 5; i++) {
+        const st = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        st.setAttribute("viewBox", "0 0 24 24");
+        st.innerHTML = `<path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z"/>`;
+        st.classList.add(i < sc.stars ? "on" : "off");
+        row.appendChild(st);
+        stars.push(st);
+      }
+    }
+    let who = null;
+    if (sc.sub) { who = el("who", box); who.textContent = `— ${sc.sub}`; }
+    shrink(body, 760);
+    return (t, d, first) => {
+      back0(t, first);
+      mark.style.transform = `scale(${first ? 1 : back(t / 0.5)})`;
+      ws.forEach((w, i) => { const k = first ? 1 : clamp((t - 0.2 - i * 0.05) / 0.3); w.style.opacity = String(k); });
+      stars.forEach((s, i) => { s.style.transform = `scale(${first ? 1 : back((t - 0.5 - i * 0.1) / 0.35)})`; });
+      if (who) who.style.opacity = String(first ? 1 : clamp((t - 0.8) / 0.4));
+    };
+  },
+  chiffre(root, sc) {
+    const back0 = decor(root, () => { el("blob", root).style.transform = "translate(300px, 300px)"; });
+    const box = el(`figure${sc.layout === 1 ? " f1" : ""}`, root), num = display(el("big", box));
+    let lab = null;
+    if (sc.sub) { lab = el("label", box); lab.textContent = sc.sub; }
+    num.textContent = sc.text;
+    let size = 300 * (SIZE[opt("font")] || 1);
+    num.style.fontSize = `${size}px`;
+    while (size > 60 && num.scrollWidth > num.clientWidth) { size -= 10; num.style.fontSize = `${size}px`; }
+    num.style.minWidth = `${num.offsetWidth}px`;
+    // Le nombre compte jusqu'à sa valeur, puis le texte saisi s'affiche tel quel.
+    const m = sc.text.match(/^(\D*?)(\d[\d\s  .,']*\d|\d)(.*)$/s);
+    let count = null;
+    if (m) {
+      const raw = m[2], dec = raw.match(/[.,](\d{1,2})$/), body = dec ? raw.slice(0, -dec[0].length) : raw;
+      const sep = (body.match(/[\s  .,']/) || [""])[0], places = dec ? dec[1].length : 0;
+      const value = parseFloat(body.replace(/[^\d]/g, "") + (dec ? `.${dec[1]}` : ""));
+      const fmt = (v) => {
+        const [i, f] = v.toFixed(places).split(".");
+        return m[1] + i.replace(/\B(?=(\d{3})+(?!\d))/g, sep) + (f ? dec[0][0] + f : "") + m[3];
+      };
+      if (Number.isFinite(value)) count = (k) => (k >= 1 ? sc.text : fmt(value * k));
+    }
+    return (t, d, first) => {
+      back0(t, first);
+      const k = first ? 1 : out((t - 0.15) / Math.min(1.4, d * 0.55));
+      num.textContent = count ? count(k) : sc.text;
+      num.style.transform = `scale(${first ? 1 : 0.8 + 0.2 * back(t / 0.5)})`;
+      if (lab) lab.style.opacity = String(first ? 1 : clamp((t - 0.6) / 0.4));
+    };
   },
 };
 

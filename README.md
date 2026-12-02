@@ -29,7 +29,7 @@ réseau ramène des visites.
   arrière-plan, page « En préparation ».
 - **Un post par langue** : versions liées, traduites par Claude, avec leurs propres comptes, heures et médias.
 - **Vidéos promo** verticales fabriquées à partir de captures et de vidéos du jeu ou de l'appli : 3 scénarios écrits
-  par Claude (ou types), modifiables scène par scène, 11 thèmes personnalisables avec aperçu immédiat, avec une musique choisie dans votre bibliothèque (vos
+  par Claude (ou types), modifiables scène par scène (15 types de scènes, dont liste, mosaïque, avant/après, défilement, avis et chiffres saisis par vous), 11 thèmes personnalisables avec aperçu immédiat, avec une musique choisie dans votre bibliothèque (vos
   morceaux, ou des morceaux composés par Claude).
 - **Calendrier** de la semaine, **médiathèque**, **utilisateurs** (administrateurs et membres).
 - **Mode simulation** pour tout essayer sans application développeur.
