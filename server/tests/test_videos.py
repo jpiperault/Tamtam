@@ -1113,8 +1113,9 @@ def test_engine_knows_scenes(tmp_path):
     js = (render.SCENE_DIR / "scene.js").read_text()
     block = js[js.index("const BUILD = {"):js.index("window.init")]
     assert set(sc.SCENES) <= set(re.findall(r"^  ([a-z_]+)\(root", block, re.M))
-    source = Path(__file__).parents[2] / "web/src/pages/VideoDialog.jsx"       # absent de l'image Docker
-    dialog = source.read_text() if source.is_file() else ""
+    up = Path(__file__).resolve().parents                      # en CI, les tests sont dans /tests : pas de parents[2]
+    source = up[2] / "web/src/pages/VideoDialog.jsx" if len(up) > 2 else None    # absent de l'image Docker
+    dialog = source.read_text() if source and source.is_file() else ""
     for kind, n in sc.LAYOUTS.items() if dialog else ():
         row = re.search(rf"\b{kind}: \[([^\]]*)\]", dialog).group(1)
         assert row.count('"') == 2 * n, kind
