@@ -29,7 +29,7 @@ réseau ramène des visites.
   arrière-plan, page « En préparation ».
 - **Un post par langue** : versions liées, traduites par Claude, avec leurs propres comptes, heures et médias.
 - **Vidéos promo** verticales fabriquées à partir de captures et de vidéos du jeu ou de l'appli : 3 scénarios écrits
-  par Claude (ou types), modifiables scène par scène, avec une musique choisie dans votre bibliothèque (vos
+  par Claude (ou types), modifiables scène par scène, 11 thèmes personnalisables avec aperçu immédiat, avec une musique choisie dans votre bibliothèque (vos
   morceaux, ou des morceaux composés par Claude).
 - **Calendrier** de la semaine, **médiathèque**, **utilisateurs** (administrateurs et membres).
 - **Mode simulation** pour tout essayer sans application développeur.
@@ -46,7 +46,7 @@ server/tamtam/          API, publication en tâche de fond (worker.py), médias 
 server/tamtam/platforms connecteurs : meta.py (Facebook + Instagram), x.py, tiktok.py
 server/tamtam/migrations schéma SQL (appliqué au démarrage)
 server/tamtam/video     vidéos promo : scénarios, Claude, file d'attente (runner.py) et rendu séparé (job.py)
-server/tamtam/fonts     police Inter des visuels et des vidéos (licence SIL Open Font License, OFL.txt)
+server/tamtam/fonts     polices des visuels et des vidéos : Inter et themes/ (SIL Open Font License, licences jointes)
 web/src                 interface React
 ```
 

@@ -159,6 +159,14 @@ async def render_one(app, v: dict) -> None:
                 if not path or not path.is_file():
                     raise JobError("le morceau choisi n'existe plus : choisissez-en un autre, ou aucun")
                 music = {"path": str(path), "volume": music["volume"], "start": music["start"]}
+            look = dict(v["look"] or {})
+            if look.get("background") == "image":
+                cur = await conn.execute("SELECT token, ext FROM media WHERE id=%s AND project_id=%s AND kind='image'",
+                                         (look.get("bg_media"), v["project_id"]))
+                bg = await cur.fetchone()
+                if not bg:
+                    raise JobError("l'image de fond n'existe plus : choisissez-en une autre")
+                look["bg_file"] = bg["token"] + bg["ext"]
         if not p:
             return
         media = {k: {**m, "file": files[m["media_id"]]} for k, m in v["media"].items() if m["media_id"] in files}
@@ -173,7 +181,7 @@ async def render_one(app, v: dict) -> None:
         async with heavy:
             await run_job({"project": project, "scenario": v["scenario"], "media": media,
                            "folder": str(media_mod.media_dir(data_dir)), "out": str(out),
-                           "music": music}, work, progress)
+                           "music": music, "look": look}, work, progress)
         info = await asyncio.to_thread(media_mod.store, out, data_dir)
         info["ai_music"] = ai_music
     except (JobError, media_mod.MediaError) as exc:

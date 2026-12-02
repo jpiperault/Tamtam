@@ -2,7 +2,7 @@
 // Aucune animation ne dépend de l'horloge : la vidéo est identique à chaque rendu.
 "use strict";
 const W = 1080, H = 1920;
-let spec, scenes = [], total = 0;
+let spec, scenes = [], total = 0, loads = [];
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const out = (t) => 1 - Math.pow(1 - clamp(t), 3);
@@ -24,6 +24,182 @@ const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03
 // Textes en gros caractères : le blanc suffit dès un contraste de 3, et il a plus d'impact sur une couleur vive.
 const ink = (c) => (1.05 / (lum(c) + 0.05) >= 3 ? [255, 255, 255] : [18, 24, 22]);
 
+// --- Thèmes 2. Chaque thème choisit son décor, l'arrivée de ses mots et sa transition.
+const hsl = ([r, g, b]) => {
+  r /= 255; g /= 255; b /= 255;
+  const hi = Math.max(r, g, b), lo = Math.min(r, g, b), l = (hi + lo) / 2, d = hi - lo;
+  if (!d) return [0, 0, l];
+  const h = hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, d / (1 - Math.abs(2 * l - 1)), l];
+};
+const fromHsl = (h, s, l) => {
+  const f = (n) => { const k = (n + (((h % 360) + 360) % 360) / 30) % 12; return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))); };
+  return [f(0), f(8), f(4)];
+};
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+// Éclaircit ou assombrit une couleur jusqu'au contraste voulu.
+function until(c, against, min, toward) {
+  let k = 0, v = c;
+  while (contrast(v, against) < min && k < 1) { k += 0.04; v = mix(c, toward, k); }
+  return v;
+}
+function palette(c, chosen) {
+  const white = [255, 255, 255], black = [0, 0, 0], [h, s, l] = hsl(c), grey = s < 0.12;
+  const turned = (h + 155) % 360,
+    second = chosen || (grey ? fromHsl(38, 0.75, 0.6) : turned > 38 && turned < 80 ? fromHsl(40, 0.92, 0.6) : fromHsl(turned, clamp(s, 0.45, 0.8), 0.62)),
+    near = grey || chosen ? second : fromHsl(h - 45, clamp(s, 0.5, 0.85), 0.68);
+  const deep = until(c, white, 4.6, black);                      // texte blanc dessus, ou couleur sur fond clair
+  const dark = mix(c, [8, 8, 18], 0.84);
+  return { second, light: until(chosen || [255, 233, 74], [17, 17, 17], 8, white), gold: until(until(chosen || [233, 201, 138], [6, 5, 7], 7, white), mix(c, [40, 24, 14], 0.72), 4.6, white), deep, dark, bright: until(mix(c, white, 0.12), dark, 5, white), shadow: mix(c, black, 0.55),
+    pop: l > 0.8 ? mix(c, black, 0.25) : l < 0.25 ? mix(c, white, 0.2) : c, ray: mix(l > 0.8 ? mix(c, black, 0.25) : l < 0.25 ? mix(c, white, 0.2) : c, white, 0.25), night: mix(deep, [18, 14, 40], 0.72),
+    warm: mix(c, [40, 24, 14], 0.72), p1: mix(c, white, 0.72), p2: mix(near, white, 0.62), soft: mix(near, white, 0.15),
+    cut1: mix(c, white, 0.28), cut2: mix(second, white, 0.2), cut3: mix(c, [243, 233, 214], 0.65) };
+}
+const rnd = (n) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };   // toujours le même tirage
+const wave = (y, amp, seed) => {
+  let d = `M-60 ${y}`;
+  for (let i = 0; i <= 6; i++) d += ` Q${i * 200 - 10} ${y + (rnd(seed + i) - 0.5) * amp * 2} ${i * 200 + 80} ${y + (rnd(seed + i + 9) - 0.5) * amp}`;
+  return d;
+};
+const root0 = () => document.getElementById("stage");
+const DECOR = {
+  arcade(d, n) {
+    const px = Array.from({ length: 26 }, (_, i) => {
+      const e = el("px", d), s = [8, 12, 20][i % 3];
+      Object.assign(e.style, { width: `${s}px`, height: `${s}px`, opacity: String(0.35 + 0.5 * rnd(i + n)) });
+      return { e, x: Math.round(rnd(i * 3 + n) * 1060), y: rnd(i * 7 + n) * 1920, v: s * 9 };
+    });
+    el("floor", d);
+    return (t) => px.forEach((p) => { p.e.style.transform = `translate(${p.x}px, ${Math.round(((p.y + t * p.v) % 1920) / 8) * 8}px)`; });
+  },
+  bd(d) {
+    const r = el("rays", d);
+    const dots = el("dots", d), rows = Array.from({ length: 18 }, (_, i) => 1 + i * 0.75);
+    dots.style.backgroundImage = rows.map((x) => `radial-gradient(circle, rgba(0,0,0,.2) ${x}px, transparent ${x + 1}px)`).join(",");
+    dots.style.backgroundPosition = rows.map((_, i) => `${(i % 2) * 22}px ${i * 44}px`).join(",");
+    return (t) => { r.style.transform = `rotate(${Math.floor(t * 10) / 2}deg)`; };      // par à-coups, comme un dessin animé
+  },
+  magazine(d, n) {
+    el("band", d);
+    const r = el("rule", d), f = el("folio", d);
+    f.textContent = String(n + 1).padStart(2, "0");
+    return (t, first) => { r.style.transform = `scaleX(${first ? 1 : out(t / 0.7)})`; };
+  },
+  minimal(d) {
+    const e = el("disc", d);
+    return (t, first) => { e.style.transform = `scale(${first ? 1 : out(t / 0.5)}) translateX(${t * 14}px)`; };
+  },
+  doux(d, n) {
+    // Dégradés dessinés dans un tout petit canevas, agrandi ensuite : bien plus rapide qu'en plein écran.
+    const cv = el("cloud", d, "canvas"), g = cv.getContext("2d"), st = getComputedStyle(root0());
+    cv.width = 54; cv.height = 96;
+    const col = ["p1", "p2", "soft", "cut1"].map((v) => st.getPropertyValue(`--${v}`).trim());
+    return (t) => {
+      const bg = g.createLinearGradient(0, 0, 40, 96);
+      bg.addColorStop(0, col[0]); bg.addColorStop(1, col[1]);
+      g.globalAlpha = 1; g.fillStyle = bg; g.fillRect(0, 0, 54, 96);
+      [col[2], col[0], col[3]].forEach((c, k) => {
+        const x = [2, 47, 20][(k + n) % 3] + 3.5 * Math.sin(t * 0.6 + k * 2), y = [15, 57, 85][(k + n) % 3] + 3 * Math.cos(t * 0.5 + k);
+        const r = g.createRadialGradient(x, y, 0, x, y, 30), clear = c.replace("rgb(", "rgba(").replace(")", ",0)");
+        r.addColorStop(0, c); r.addColorStop(1, clear);
+        g.globalAlpha = 0.75; g.fillStyle = r; g.fillRect(0, 0, 54, 96);
+      });
+    };
+  },
+  papier(d, n) {
+    const flip = n % 2;
+    d.innerHTML = `<svg viewBox="0 0 1080 1920"><g fill="rgba(60,40,20,.16)"><path d="${wave(1535, 60, n)} V2000 H-60Z"/><path d="${wave(1725, 50, n + 4)} V2000 H-60Z"/></g>`
+      + `<path class="a" fill="var(--cut3)" d="${wave(1525, 60, n)} V2000 H-60Z"/><path class="b" fill="var(--cut1)" d="${wave(1715, 50, n + 4)} V2000 H-60Z"/>`
+      + `<circle cx="${flip ? 110 : 970}" cy="36" r="150" fill="rgba(60,40,20,.14)"/><circle cx="${flip ? 110 : 970}" cy="26" r="150" fill="var(--cut2)"/></svg>`;
+    const [a, b] = [d.querySelector(".a"), d.querySelector(".b")];
+    return (t) => { a.style.transform = `translateX(${Math.sin(t) * 14}px)`; b.style.transform = `translateX(${-Math.sin(t * 1.2) * 18}px)`; };
+  },
+  sport(d) {
+    const list = [[-110, 1, 0.95], [40, 0.3, 0.5], [1690, 0.5, 0.5], [1810, 1, 0.95]].map(([y, h, o], i) => {
+      const e = el("stripe", d);
+      Object.assign(e.style, { top: `${y}px`, height: `${130 * h}px`, opacity: String(o) });
+      return { e, v: i % 2 ? -1 : 1 };
+    });
+    return (t, first) => list.forEach(({ e, v }) => { e.style.transform = `translateX(${v * ((first ? 0 : (1 - out(t / 0.5)) * 1600) - t * 30)}px) rotate(-9deg)`; });
+  },
+  cinema(d, n) {
+    const a = el("leak", d), bars = [el("bar", d), el("bar", d)];
+    bars[0].style.top = "0"; bars[1].style.bottom = "0";
+    return (t) => { a.style.transform = `translate(${(n % 2 ? -700 : 100) + t * 60}px, ${-500 + t * 40}px)`; };
+  },
+};
+// Arrivée des mots : k va de 0 à 1 pour chaque mot.
+const REVEAL = {
+  monte: (k) => [`translateY(${(1 - back(k)) * 46}px)`, clamp(k * 2)],
+  direct: (k) => ["none", k < 0.5 ? 0 : 1],
+  pop: (k, i) => [`scale(${0.2 + 0.8 * back(k)}) rotate(${(1 - k) * (i % 2 ? 16 : -16)}deg)`, clamp(k * 3)],
+  glisse: (k) => [`translateX(${(1 - out(k)) * -70}px)`, out(k)],
+  fondu: (k) => ["none", inOut(k)],
+  zoom: (k) => [`scale(${0.86 + 0.14 * out(k)})`, inOut(k)],
+  pose: (k, i) => [`translateY(${(1 - back(k)) * -70}px) rotate(${(1 - k) * (i % 2 ? 9 : -9)}deg)`, clamp(k * 3)],
+  vitesse: (k) => [`translateX(${(1 - out(k)) * -420}px) skewX(${(1 - out(k)) * -24}deg)`, clamp(k * 3)],
+  lent: (k) => [`scale(${1.12 - 0.12 * out(k)})`, inOut(k)],
+};
+// Arrivée d'une scène par-dessus la précédente. k : 0 → 1.
+const TRANSITION = {
+  pousse: (s, k) => { s.transform = `translateY(${(1 - k) * H}px)`; },
+  zoom: (s, k) => { s.opacity = String(k); s.transform = `scale(${1 + (1 - k) * 0.12})`; },
+  fondu: (s, k) => { s.opacity = String(k); },
+  pixels: (s, k) => { const n = Math.ceil(k * 8) / 8; s.clipPath = `inset(${(1 - n) * 100}% 0 0 0)`; },
+  oblique: (s, k) => { const x = -30 + k * 160; s.clipPath = `polygon(0 0, ${x + 30}% 0, ${x}% 100%, 0 100%)`; },
+  cote: (s, k) => { s.transform = `translateX(${(1 - k) * W}px)`; },
+  cercle: (s, k) => { s.clipPath = `circle(${k * 1150}px at 50% 50%)`; },
+  papier: (s, k) => { s.transform = `translateX(${(1 - k) * -W * 1.15}px) rotate(${(1 - k) * -7}deg)`; },
+  diagonale: (s, k) => { const x = 130 - k * 160; s.clipPath = `polygon(${x + 30}% 0, 100% 0, 100% 100%, ${x}% 100%)`; },
+  noir: (s, k) => { s.filter = `brightness(${k})`; s.opacity = String(clamp(k * 2.5)); },
+};
+const THEME = {
+  arcade: { anim: "direct", transition: "pixels", font: "jersey" }, bd: { anim: "pop", transition: "oblique", font: "bangers" },
+  magazine: { anim: "glisse", transition: "cote", font: "playfair" }, minimal: { anim: "fondu", transition: "fondu", font: "outfit" },
+  doux: { anim: "zoom", transition: "cercle", font: "nunito" }, papier: { anim: "pose", transition: "papier", font: "fredoka" },
+  sport: { anim: "vitesse", transition: "diagonale", font: "anton" }, cinema: { anim: "lent", transition: "noir", font: "bebas" },
+};
+const FONT = {
+  inter: ["Inter", 400, 700], jersey: ["Jersey 10", 400], bangers: ["Bangers", 400], playfair: ["Playfair Display", 800],
+  outfit: ["Outfit", 400, 700], nunito: ["Nunito", 400, 800], fredoka: ["Fredoka", 400, 600], anton: ["Anton", 400], bebas: ["Bebas Neue", 400],
+};
+const PACE = { calme: 0.7, rapide: 1.5 };
+// Réglage choisi pour la vidéo, sinon celui du thème. Les trois styles d'origine n'en ont pas : ils gardent leur code.
+const opt = (name) => spec.look?.[name] || THEME[spec.style]?.[name];
+const custom = () => Boolean(spec.look?.background);
+
+// Fond choisi : il est corrigé si besoin pour que le texte reste lisible.
+function backdrop(c, second) {
+  const white = [255, 255, 255], night = [18, 24, 22], kind = spec.look.background;
+  if (kind === "image") return { bg: "#0B0B10", ink: white, solid: night };
+  const list = kind === "degrade" ? [c, second] : [c];
+  const worst = (t) => Math.min(...list.map((x) => contrast(x, t)));
+  const ink = worst(white) >= worst(night) || worst(white) >= 4 ? white : night;
+  const [a, b = a] = list.map((x) => until(x, ink, 4.6, ink === white ? [0, 0, 0] : white));
+  const dots = `radial-gradient(circle, ${css(mix(a, ink, 0.14))} 0 16px, transparent 17px) 0 0/90px 90px, ${css(a)}`;
+  return { bg: kind === "motif" ? dots : `linear-gradient(160deg, ${css(a)}, ${css(b)})`, ink, solid: a };
+}
+
+// Taille des polices étroites, pose du téléphone et inclinaison des deux médias.
+const SIZE = { jersey: 1.4, bangers: 1.22, anton: 1.22, bebas: 1.36 };
+const POSE = { arcade: "none", magazine: "none", minimal: "none", cinema: "none", bd: "rotate(-3deg)", papier: "rotate(2.5deg)" };
+const TILT = { arcade: 0, magazine: 0, minimal: 0, sport: 0, cinema: 0, bd: 1.3, papier: 1.6 };
+const themed = () => DECOR[spec.style];
+// Décor d'une scène : celui du thème, ou les ronds des trois styles d'origine.
+function decor(root, legacy) {
+  if (custom()) {
+    if (spec.look.background === "image" && spec.look.bg) {
+      const im = el("fill", root, "img");
+      im.src = spec.look.bg;
+      loads.push(im.decode());
+      el("veil", root);
+    }
+    return () => {};
+  }
+  if (!themed()) { legacy?.(); return () => {}; }
+  return DECOR[spec.style](el("deco", root), [...root.parentElement.children].indexOf(root));
+}
+
 function words(parent, text, size) {
   parent.style.fontSize = `${size}px`;
   const line = el("", parent);
@@ -44,8 +220,8 @@ function shrink(box, maxH, min = 36) {
 
 function textBlock(root, sc, cls, size, maxH) {
   if (!sc.text && !sc.sub) return { box: null, update() {} };
-  const box = el(`txt ${cls}`, root);
-  const ws = words(box, sc.text, size);
+  const box = el(`txt ${cls}${themed() && cls.includes("over") && !cls.includes("mid") ? " panel" : ""}`, root);
+  const ws = words(box, sc.text, Math.round(size * (SIZE[opt("font")] || 1)));
   let sub = null;
   if (sc.sub) { sub = el("sub", box); sub.textContent = sc.sub; }
   shrink(box, maxH);
@@ -55,6 +231,13 @@ function textBlock(root, sc, cls, size, maxH) {
       ws.forEach((w, i) => {
         // La toute première image sert souvent de miniature : son texte est visible dès le départ.
         const k = first ? 1 : clamp((t - 0.12 - i * 0.06) / 0.32);
+        const reveal = REVEAL[opt("anim")];
+        if (reveal) {
+          const [move, alpha] = reveal(k, i);
+          w.style.opacity = String(alpha);
+          w.style.transform = first ? `scale(${1 + 0.06 * (1 - out(t / 0.5))})` : move;
+          return;
+        }
         w.style.opacity = String(clamp(k * 2));
         w.style.transform = first ? `scale(${1 + 0.06 * (1 - out(t / 0.5))})` : `translateY(${(1 - back(k)) * 46}px)`;
       });
@@ -88,7 +271,9 @@ function card(root, m, area) {
   const k = Math.min((area.w - edge) / m.w, (area.h - edge) / m.h);
   const w = m.w * k + edge, h = m.h * k + edge;
   Object.assign(c.style, { width: `${w}px`, height: `${h}px`, left: `${area.x + (area.w - w) / 2}px`, top: `${area.y + (area.h - h) / 2}px` });
-  return { c, img: el("", c, "img") };
+  const img = el("", c, "img");
+  if (spec.style === "papier" && !spec.look?.frame || spec.look?.frame === "photo") el("tape", c);
+  return { c, img };
 }
 
 const BUILD = {
@@ -104,33 +289,40 @@ const BUILD = {
     return BUILD.texte(root, sc, medias);
   },
   texte(root, sc) {
-    const a = el("blob", root), b = el("blob", root);
+    let a, b;
+    const back0 = decor(root, () => { a = el("blob", root); b = el("blob", root); });
     const tx = textBlock(root, sc, "mid", 132, 1000);
     return (t, d, first) => {
+      back0(t, first);
+      if (!a) { tx.update(t, first); return; }
       a.style.transform = `translate(${-380 + t * 40}px, ${-260 + t * 30}px)`;
       b.style.transform = `translate(${600 - t * 40}px, ${1280 - t * 45}px)`;
       tx.update(t, first);
     };
   },
   telephone(root, sc, medias) {
-    el("blob", root).style.transform = "translate(420px, 900px)";
+    const back0 = decor(root, () => { el("blob", root).style.transform = "translate(420px, 900px)"; });
     const tx = textBlock(root, sc, "top", 84, 270);
     const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
     const { c, img } = card(root, sc.m1, { x: 60, y: top, w: 900, h: 1640 - top });
     medias.push(media(sc.m1, [img]));
     return (t, d, first) => {
       const k = first ? 1 : back(t / 0.6);
-      c.style.transform = `perspective(2200px) translateY(${(1 - k) * 420}px) rotateY(${-9 + 11 * inOut(t / d)}deg) scale(${0.97 + 0.03 * (t / d)})`;
+      back0(t, first);
+      if (POSE[spec.style]) c.style.transform = `translateY(${(1 - k) * 420}px) ${POSE[spec.style] === "none" ? "" : POSE[spec.style]} scale(${0.97 + 0.03 * (t / d)})`;
+      else c.style.transform = `perspective(2200px) translateY(${(1 - k) * 420}px) rotateY(${-9 + 11 * inOut(t / d)}deg) scale(${0.97 + 0.03 * (t / d)})`;
       tx.update(t, first);
     };
   },
   zoom(root, sc, medias) {
+    const back0 = decor(root);
     const tx = textBlock(root, sc, "top", 84, 270);
     const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
     const { c, img } = card(root, sc.m1, { x: 60, y: top, w: 900, h: 1640 - top });
     medias.push(media(sc.m1, [img]));
     img.style.transformOrigin = `${sc.focus_x * 100}% ${sc.focus_y * 100}%`;
     return (t, d, first) => {
+      back0(t, first);
       c.style.transform = `translateY(${(1 - (first ? 1 : out(t / 0.5))) * 300}px)`;
       img.style.transform = `scale(${1 + (sc.zoom - 1) * inOut((t - 0.5) / Math.max(0.6, d * 0.5))})`;
       tx.update(t, first);
@@ -147,6 +339,7 @@ const BUILD = {
     medias.push(media(sc.m1, imgs));
     const high = sc.place === "haut";
     if (sc.text || sc.sub) el(`shade ${high ? "head" : "foot"}`, root);
+    if (themed()) el("edge", root);
     const tx = textBlock(root, sc, `${high ? "top" : "low"} over`, high ? 84 : 92, high ? 290 : 330);
     const still = sc.m1.kind === "image";
     return (t, d, first) => {
@@ -155,6 +348,7 @@ const BUILD = {
     };
   },
   duo(root, sc, medias) {
+    const back0 = decor(root);
     const tx = textBlock(root, sc, "top", 84, 270);
     const top = tx.box ? 215 + tx.box.offsetHeight + 60 : 240;
     // Dès qu'un média est en paysage, les deux vont l'un sous l'autre : côte à côte, il serait minuscule.
@@ -170,15 +364,16 @@ const BUILD = {
       return r.c;
     });
     return (t, d, first) => {
+      back0(t, first);
       cards.forEach((c, i) => {
         const k = first ? 1 : back((t - i * 0.14) / 0.6), dir = i ? 1 : -1;
-        c.style.transform = `translate(${dir * (1 - k) * 560}px, ${-dir * 14 * (t / d)}px) rotate(${dir * (wide ? 1 : 2.5)}deg)`;
+        c.style.transform = `translate(${dir * (1 - k) * 560}px, ${-dir * 14 * (t / d)}px) rotate(${dir * (wide ? 1 : 2.5) * (TILT[spec.style] ?? 1)}deg)`;
       });
       tx.update(t, first);
     };
   },
   fin(root, sc, medias) {
-    el("blob", root).style.transform = "translate(90px, 500px)";
+    const back0 = decor(root, () => { el("blob", root).style.transform = "translate(90px, 500px)"; });
     const box = el("end", root);
     let logo;
     if (spec.logo) {
@@ -191,27 +386,47 @@ const BUILD = {
     const name = el("name", box), cta = el("cta", box);
     name.textContent = spec.name;
     cta.textContent = sc.text || "Téléchargez l'appli";
+    if (themed()) {      // nom ou bouton très long : l'écran de fin reste dans la zone visible
+      for (const [e, max] of [[name, 330], [cta, 200]]) {
+        let size = parseFloat(getComputedStyle(e).fontSize);
+        while (size > 40 && (e.offsetHeight > max || e.scrollWidth > e.clientWidth)) { size -= 4; e.style.fontSize = `${size}px`; }
+      }
+    }
     const parts = [logo, name, cta];
     if (sc.sub) { const s = el("", box); s.style.fontSize = "42px"; s.textContent = sc.sub; parts.push(s); }
-    return (t, d, first) => parts.forEach((p, i) => {
+    return (t, d, first) => { back0(t, first); parts.forEach((p, i) => {
       const k = first ? 1 : clamp((t - 0.1 - i * 0.13) / 0.45);
       const pulse = p === cta ? 1 + 0.025 * Math.sin(Math.max(0, t - 0.9) * 5) : 1;
       p.style.opacity = String(clamp(k * 2));
       p.style.transform = `scale(${(0.7 + 0.3 * back(k)) * pulse})`;
-    });
+    }); };
   },
 };
 
 window.init = async (s) => {
   spec = s;
+  scenes = []; total = 0; loads = [];      // l'aperçu appelle init plusieurs fois
   await Promise.all([document.fonts.load("700 80px Inter"), document.fonts.load("400 40px Inter")]);
   const c = rgb(s.color), st = document.getElementById("stage");
-  st.className = s.style;
+  st.replaceChildren();
+  st.removeAttribute("style");
+  st.className = [themed() ? "th" : "", s.style, custom() ? "custom" : "", s.look?.color2 ? "two" : "", s.look?.font ? `f-${s.look.font}` : "",
+    s.look?.frame ? `fr-${s.look.frame}` : ""].filter(Boolean).join(" ");
+  const [family, ...weights] = FONT[opt("font")] || ["Inter", 700];
+  const sample = `Aé${s.name}${s.scenes.map((x) => x.text + x.sub).join("")}`;      // charge aussi les lettres accentuées
+  await Promise.all(weights.map((w) => document.fonts.load(`${w} 80px "${family}"`, sample)));
   const lite = lum(c) < 0.3 ? mix(c, [255, 255, 255], 0.5) : c;
   const vars = { c: css(c), c1: css(mix(c, [255, 255, 255], 0.08)), c2: css(mix(c, [0, 0, 0], 0.3)), on: css(ink(c)),
     lite: css(lite), glow: css(mix(c, [10, 10, 18], 0.3)),
     onaccent: css(s.style === "punch" ? (lum(ink(c)) > 0.5 ? mix(c, [0, 0, 0], lum(c) > 0.18 ? 0.35 : 0) : [255, 255, 255]) : ink(s.style === "neon" ? lite : c)) };
+  const colors = palette(c, s.look?.color2 ? rgb(s.look.color2) : null);
+  vars.extra = css(colors.second);
+  if (themed() || custom()) { if (themed()) delete vars.onaccent; Object.entries(colors).forEach(([k, v]) => { vars[k] = css(v); }); }
   Object.entries(vars).forEach(([k, v]) => st.style.setProperty(`--${k}`, v));
+  if (custom()) {
+    const { bg, ink: text, solid } = backdrop(c, colors.second);
+    Object.entries({ bg, ink: css(text), accent: css(text), onaccent: css(solid) }).forEach(([k, v]) => st.style.setProperty(`--${k}`, v));
+  }
   for (const sc of s.scenes) {
     const root = el("scene", st), medias = [];
     const draw = BUILD[sc.type](root, sc, medias);
@@ -219,7 +434,26 @@ window.init = async (s) => {
     scenes.push({ root, medias, draw, start: total, d: sc.duration });
     total += sc.duration;
   }
+  await Promise.all(loads);
   return total;
+};
+
+// Le rythme accélère ou ralentit les mouvements, pas la durée des scènes. « Calme » laisse finir le texte des scènes courtes.
+function draw(x, t, first) {
+  const speed = spec.look?.pace === "calme" ? Math.max(PACE.calme, Math.min(1, 1.2 / x.d)) : PACE[spec.look?.pace] || 1;
+  x.draw(t * speed, x.d * speed, first);
+}
+
+// Aperçu dans Tamtam : toutes les scènes côte à côte, chacune vers sa fin. Renvoie leur nombre.
+window.sheet = async (s) => {
+  await window.init(s);
+  const st = document.getElementById("stage");
+  st.style.width = document.body.style.width = `${scenes.length * W}px`;
+  scenes.forEach((x, i) => {
+    Object.assign(x.root.style, { left: `${i * W}px`, right: "auto", display: "block" });
+    draw(x, x.d * 0.8, i === 0);
+  });
+  return scenes.length;
 };
 
 window.seek = async (t) => {
@@ -230,9 +464,13 @@ window.seek = async (t) => {
     x.root.style.display = on ? "block" : "none";
     if (!on) continue;
     for (const m of x.medias) await m.update(local);
-    x.draw(Math.max(0, local), x.d, i === 0);
-    const k = i === 0 ? 1 : out(local / spec.tail);
-    if (spec.style === "punch") x.root.style.transform = k < 1 ? `translateY(${(1 - k) * H}px)` : "none";
+    draw(x, Math.max(0, local), i === 0);
+    const transition = TRANSITION[opt("transition")];
+    const k = i === 0 ? 1 : out(local / (spec.tail * (spec.look?.pace === "rapide" ? 0.6 : 1)));
+    if (transition) {
+      Object.assign(x.root.style, { transform: "none", opacity: "1", clipPath: "none", filter: "none" });
+      if (k < 1) transition(x.root.style, k);
+    } else if (spec.style === "punch") x.root.style.transform = k < 1 ? `translateY(${(1 - k) * H}px)` : "none";
     else {
       x.root.style.opacity = String(k);
       x.root.style.transform = k < 1 ? `scale(${1 + (1 - k) * (spec.style === "neon" ? 0.12 : 0.04)})` : "none";

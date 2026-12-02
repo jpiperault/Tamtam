@@ -196,7 +196,8 @@ Reels ou Shorts à partir de vos captures et de vos vidéos.
    entière. Une demande compte comme une rédaction dans la limite quotidienne. Les scénarios types ne regardent pas
    vos médias.
 4. Relisez le scénario. **Modifier** permet de changer les textes, les durées, l'ordre des scènes, l'extrait utilisé
-   (seconde de départ), la position du texte, le son et le style (Punch, Clair ou Néon).
+   (seconde de départ), la position du texte et le son. **Aperçu et apparence** montre chaque scène et permet de
+   changer son style (voir « Choisir l'apparence d'une vidéo »).
 5. Cliquez sur **Fabriquer la vidéo**. Cela prend plusieurs minutes. Vous pouvez continuer votre post ou fermer la
    page : la fabrication continue. Les vidéos sont fabriquées une par une.
 6. La vidéo s'ajoute toute seule au brouillon (voir « Préparer plusieurs posts en parallèle »). Sinon, cliquez sur
@@ -210,6 +211,39 @@ Bon à savoir :
 - Vérifiez toujours qu'aucun texte ne cache le jeu et que rien de personnel n'apparaît à l'écran.
 - « Refaire la vidéo » garde l'ancienne dans la médiathèque, car un post peut l'utiliser.
 - Si la fenêtre indique que la RAM est insuffisante, un administrateur doit l'augmenter dans Hangar (voir DEPLOY.md).
+
+### Choisir l'apparence d'une vidéo
+
+Par défaut, Tamtam propose **trois thèmes différents**. Claude les choisit selon l'angle de chaque vidéo et évite, si
+possible, ceux utilisés récemment dans le projet. Sans Claude, Tamtam prend d'abord ceux qui n'ont pas servi récemment.
+Pour avoir le même thème partout, choisissez-le avant de demander les scénarios.
+
+Cliquez sur **Aperçu et apparence** sous un scénario. Une image de chaque scène s'affiche, avec vos textes et vos
+médias, sans attendre la fabrication.
+
+- **Thème** (11 au choix) : Bande dessinée, Magazine, Arcade pixel, Dégradé doux, Sport, Papier découpé, Cinéma,
+  Minimal, Néon, Punch ou Clair. Chacun a sa police, son décor, ses cadres et ses mouvements.
+- **Comparer les thèmes** les montre avec deux de vos scènes, vos couleurs et votre rythme. Si vous en choisissez un,
+  ses propres réglages remplacent les autres : police, fond, cadre, arrivée du texte et transition. Pour changer de
+  thème sans perdre vos réglages, utilisez la liste **Thème**.
+- **Surprends-moi** propose un autre thème et change quelques réglages qui vont bien avec. Vos couleurs et votre image
+  de fond sont gardées.
+- **Réglages** : police, fond (couleur unie, dégradé, pois ou image de la médiathèque), cadre des médias, arrivée du
+  texte, transition, rythme et deux couleurs. « Selon le thème » ou « Automatique » revient au choix de Tamtam.
+  **Réglages du thème** les remet tous à zéro, sans changer de thème.
+
+Cliquez sur **Enregistrer**, ou directement sur **Fabriquer la vidéo**, qui enregistre aussi.
+
+- Tamtam éclaircit ou assombrit les couleurs si besoin, pour que les textes restent lisibles. Elles peuvent donc être un
+  peu différentes de celles choisies.
+- Une image de fond est assombrie. Le fond choisi remplace le décor du thème ; il n'apparaît pas derrière un média en
+  plein écran ou une accroche avec un média.
+- Le rythme change la vitesse des mouvements, pas la durée des scènes.
+- L'aperçu montre chaque scène presque à la fin, sans mouvement. Il est dessiné par votre navigateur : la vidéo peut
+  être légèrement différente. Regardez-la toujours en entier avant de publier.
+- L'appli Android garde l'apparence choisie sur le site. Si vous y changez le style d'une vidéo, il remplace le thème ;
+  les autres réglages restent.
+- Vos anciennes vidéos gardent leur style.
 
 ### Ajouter de la musique à une vidéo
 

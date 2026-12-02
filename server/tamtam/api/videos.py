@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+import tempfile
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from .. import ai, log, media as media_mod
-from ..video import clips, director, music as music_mod, runner, scenario as sc
+from ..video import clips, director, look as look_mod, music as music_mod, runner, scenario as sc
+from ..video.look import Look
 from ..video.scenario import Scenario, ScenarioError
 from .ai import _settings, _used_today
 from .common import current_user, fetchall, fetchone, get_conn, project_or_404
@@ -21,7 +25,7 @@ MAX_QUEUED = 20
 ACTIVE = ("queued", "rendering")
 MAX_SONGS = 60      # morceaux présentés à Claude
 COLS = "id, project_id, scenario, media, logo_id, source, notes, status, progress, error, result_id, created_at, " \
-       "music, post_id, attach_note"
+       "music, post_id, attach_note, look"
 
 
 def video_out(v: dict, result: dict | None = None) -> dict:
@@ -61,7 +65,7 @@ async def status(request: Request, user=Depends(current_user), conn=Depends(get_
     s = await _settings(conn)
     simulated = not s["api_key_enc"] and request.app.state.settings.simulation
     reason = runner.unavailable()
-    return {"available": not reason, "reason": reason, "claude": bool(s["api_key_enc"]) or simulated,
+    return {"looks": look_mod.catalog(), "available": not reason, "reason": reason, "claude": bool(s["api_key_enc"]) or simulated,
             "simulated": simulated, "max_media": MAX_MEDIA, "min_s": sc.MIN_S, "max_s": sc.MAX_S}
 
 
@@ -82,6 +86,7 @@ class ScenariosIn(BaseModel):
     cta: str = Field(default="Téléchargez l'appli", max_length=60)
     duration: int = Field(default=15, ge=8, le=45)
     instructions: str = Field(default="", max_length=2000)
+    theme: str = ""         # vide : trois thèmes différents
     music: bool = True      # choisir une musique dans la bibliothèque pour chaque scénario
 
 
@@ -103,6 +108,11 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
     if reason := runner.unavailable():
         raise HTTPException(409, reason)
     project = await project_or_404(conn, project_id)
+    if body.theme and body.theme not in look_mod.THEMES:
+        raise HTTPException(422, "thème inconnu")
+    recent = [r["theme"] for r in await fetchall(
+        conn, "SELECT COALESCE(NULLIF(look->>'theme', ''), scenario->>'style') AS theme FROM videos "
+              "WHERE project_id=%s ORDER BY id DESC LIMIT 30", (project_id,))]
     ids = list(dict.fromkeys(body.media_ids))
     wanted = ids + ([body.logo_id] if body.logo_id else [])
     found = {r["id"]: r for r in await fetchall(conn, f"SELECT {MEDIA_COLS} FROM media WHERE project_id=%s AND "
@@ -130,7 +140,8 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
                   "ORDER BY created_at DESC, id DESC LIMIT %s", (MAX_SONGS,))}
     await conn.commit()      # pas de transaction ouverte pendant la lecture des vidéos et l'appel à Claude
     brief = {"name": project["name"], "description": project["description"], "cta": body.cta.strip(),
-             "duration": body.duration, "instructions": body.instructions}
+             "duration": body.duration, "instructions": body.instructions,
+             "recent": list(dict.fromkeys(recent)), "theme": body.theme}
     data_dir = state.settings.data_dir
     note, source = "", "modèle"
     try:
@@ -163,20 +174,23 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
         scenarios = []
         for n, x in enumerate(sc.offline(brief, media)):
             song = music_mod.pick(x.style, songs, n)
-            scenarios.append((x, f"t{song['id']}" if song else ""))
+            scenarios.append((x, f"t{song['id']}" if song else "", ""))
         if body.mode == "claude":
             source, note = "simulation", "Mode simulation : scénarios types, Claude n'a pas été appelé."
     out, rejected = [], 0
-    for x, song in scenarios:
+    themes = look_mod.vary([t for *_, t in scenarios], recent, body.theme)
+    for (x, song, _), theme in zip(scenarios, themes):
+        x.style = look_mod.BASE.get(theme, theme)
         try:
             x, notes = sc.clean(x, media)
         except ScenarioError:
             rejected += 1
             continue
         v = await fetchone(conn, "INSERT INTO videos(project_id, scenario, media, logo_id, source, notes, created_by, "
-                                 f"music) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {COLS}",
+                                 f"music, look) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {COLS}",
                            (project_id, Jsonb(x.model_dump()), Jsonb(media), body.logo_id, source, Jsonb(notes),
-                            user["id"], Jsonb(music_mod.choice(tracks[song])) if song in tracks else None))
+                            user["id"], Jsonb(music_mod.choice(tracks[song])) if song in tracks else None,
+                            Jsonb(Look(theme=theme).model_dump())))
         out.append(video_out(v))
     await conn.commit()
     if not out:
@@ -195,11 +209,68 @@ async def update_video(video_id: int, body: Scenario, user=Depends(current_user)
         s, notes = sc.clean(body, await _still_there(conn, v))
     except ScenarioError as exc:
         raise HTTPException(422, str(exc)) from exc
-    v = await fetchone(conn, f"UPDATE videos SET scenario=%s, notes=%s, status='draft', error='' WHERE id=%s "
-                             f"RETURNING {COLS}", (Jsonb(s.model_dump()), Jsonb(notes), video_id))
+    look = v["look"]
+    if look and s.style != v["scenario"].get("style"):      # style changé dans l'appli Android : il remplace le thème
+        look = {**look, "theme": ""}
+    v = await fetchone(conn, f"UPDATE videos SET scenario=%s, notes=%s, look=%s, status='draft', error='' WHERE id=%s "
+                             f"RETURNING {COLS}", (Jsonb(s.model_dump()), Jsonb(notes), Jsonb(look) if look else None,
+                                                   video_id))
     out = await _out(conn, v)
     await conn.commit()
     return out
+
+
+async def _check_background(conn, project_id: int, look: dict | None) -> None:
+    if look and look.get("background") == "image" and not await fetchone(
+            conn, "SELECT 1 FROM media WHERE id=%s AND project_id=%s AND kind='image' FOR KEY SHARE",
+            (look.get("bg_media"), project_id)):
+        raise HTTPException(422, "choisissez une image de la médiathèque pour le fond")
+
+
+@router.put("/videos/{video_id}/look")
+async def set_look(video_id: int, body: Look, user=Depends(current_user), conn=Depends(get_conn)):
+    v = await _video(conn, video_id)
+    if v["status"] in ACTIVE:
+        raise HTTPException(409, "cette vidéo est en cours de fabrication")
+    if body.background != "image":
+        body.bg_media = None
+    await _check_background(conn, v["project_id"], body.model_dump())
+    v = await fetchone(conn, f"UPDATE videos SET look=%s, status='draft', error='' WHERE id=%s RETURNING {COLS}",
+                       (Jsonb(body.model_dump()), video_id))
+    out = await _out(conn, v)
+    await conn.commit()
+    return out
+
+
+_stills: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}      # une image extraite à la fois
+
+
+@router.get("/videos/{video_id}/frames/{key}")
+async def preview_frame(video_id: int, key: str, request: Request, at: float = 0, user=Depends(current_user),
+                        conn=Depends(get_conn)):
+    """Image d'un extrait vidéo, pour l'aperçu dessiné par le navigateur."""
+    m = await fetchone(conn, "SELECT m.token, m.ext, v.media->%s->>'duration' AS duration FROM videos v JOIN media m "
+                             "ON m.project_id=v.project_id AND m.id=(v.media->%s->>'media_id')::bigint "
+                             "WHERE v.id=%s AND m.kind='video'", (key, key, video_id))
+    if not m:
+        raise HTTPException(404, "vidéo introuvable")
+    await conn.commit()
+    path = media_mod.path_for(request.app.state.settings.data_dir, m["token"], m["ext"])
+    at = max(0.0, min(at, float(m["duration"] or 0) - 0.2)) if at == at else 0.0
+
+    def extract() -> bytes:
+        with tempfile.TemporaryDirectory(prefix="tamtam-apercu-") as tmp:
+            out = Path(tmp) / "image.jpg"
+            if not clips.still(path, max(0.0, at), out, 960):
+                raise clips.ClipError("image introuvable dans cette vidéo")
+            return out.read_bytes()
+
+    try:
+        async with _stills.setdefault(asyncio.get_running_loop(), asyncio.Semaphore(1)):
+            data = await asyncio.to_thread(extract)
+    except clips.ClipError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
 class VideoMusicIn(BaseModel):
@@ -247,6 +318,7 @@ async def start_render(video_id: int, body: RenderIn | None = None, user=Depends
     # Verrou : le morceau ne peut pas être supprimé pendant la mise en file.
     if v["music"] and not await fetchone(conn, "SELECT 1 FROM music WHERE id=%s FOR SHARE", (v["music"]["id"],)):
         raise HTTPException(422, "le morceau choisi n'existe plus : choisissez-en un autre, ou aucun")
+    await _check_background(conn, v["project_id"], v["look"])
     n = await fetchone(conn, "SELECT count(*)::int AS n FROM videos WHERE status='queued'")
     if n["n"] >= MAX_QUEUED:
         raise HTTPException(429, f"{MAX_QUEUED} vidéos attendent déjà : réessayez quand l'une d'elles sera prête")

@@ -34,7 +34,8 @@ def main() -> None:
     job = json.loads(sys.stdin.read())
     try:
         asyncio.run(render(job["project"], Scenario(**job["scenario"]), job["media"], Path(job["folder"]),
-                           Path(job["out"]), lambda p: say(f"P {p}"), job.get("music")))
+                           Path(job["out"]), lambda p: say(f"P {p}"), job.get("music"),
+                           job.get("look")))
         say("OK")
     except (RenderError, ClipError) as exc:
         say(f"E {str(exc)[:300]}")

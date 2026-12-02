@@ -33,7 +33,9 @@ def resolve(url: str, roots: dict[str, Path]) -> Path | None:
     return path if path.is_relative_to(root.resolve()) and path.is_file() else None
 
 
-def build_spec(project: dict, scenario: Scenario, media: dict[str, dict], folder: Path, frames: Path) -> dict:
+def build_spec(project: dict, scenario: Scenario, media: dict[str, dict], folder: Path, frames: Path,
+               look: dict | None = None) -> dict:
+    look = look or {}
     scenes = []
     for i, sc in enumerate(scenario.scenes):
         d = sc.model_dump()
@@ -47,7 +49,11 @@ def build_spec(project: dict, scenario: Scenario, media: dict[str, dict], folder
                 d[slot].update(frames=n, base=f"/frames/{i}-{slot}/")
         scenes.append(d)
     logo = project.get("logo_file")
-    return {"name": project["name"], "color": project["color"], "style": scenario.style, "fps": FPS, "tail": TAIL,
+    chosen = {k: look[k] for k in ("color2", "font", "background", "frame", "anim", "transition", "pace") if look.get(k)}
+    if look.get("bg_file"):
+        chosen["bg"] = f"/media/{look['bg_file']}"
+    return {"name": project["name"], "color": look.get("color") or project["color"],
+            "style": look.get("theme") or scenario.style, "look": chosen, "fps": FPS, "tail": TAIL,
             "logo": f"/media/{logo}" if logo else "", "scenes": scenes}
 
 
@@ -89,7 +95,7 @@ def ffmpeg_cmd(scenario: Scenario, media: dict[str, dict], folder: Path, out: Pa
 
 
 async def render(project: dict, scenario: Scenario, media: dict[str, dict], folder: Path, out: Path,
-                 progress=lambda p: None, music: dict | None = None) -> None:
+                 progress=lambda p: None, music: dict | None = None, look: dict | None = None) -> None:
     from playwright.async_api import async_playwright
 
     tmp_out = out.with_suffix(".part")
@@ -97,7 +103,7 @@ async def render(project: dict, scenario: Scenario, media: dict[str, dict], fold
     with tempfile.TemporaryDirectory(prefix="render-") as work:
         frames = Path(work) / "frames"
         frames.mkdir()
-        spec = await asyncio.to_thread(build_spec, project, scenario, media, folder, frames)
+        spec = await asyncio.to_thread(build_spec, project, scenario, media, folder, frames, look)
         roots = {"scene": SCENE_DIR, "fonts": FONT_DIR, "media": folder, "frames": frames}
         errors: list[str] = []
 

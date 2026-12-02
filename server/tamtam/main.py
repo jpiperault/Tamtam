@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, ai, datadir, db, legal, log, media, security, seed, worker
-from .video import runner as video_runner
+from .video import render as video_render, runner as video_runner
 from .api import music as music_api, preparation, router
 from .config import ConfigError, Settings, load_settings
 
@@ -181,6 +181,25 @@ def create_app(settings: Settings) -> FastAPI:
         types = {".jpg": "image/jpeg", ".mp4": "video/mp4", ".mov": "video/quicktime"}
         return FileResponse(f, media_type=types[f.suffix], headers={
             "Cache-Control": "public, max-age=86400", "Cross-Origin-Resource-Policy": "cross-origin"})
+
+    def engine_file(folder: Path, name: str, cache: str):
+        """Fichier du moteur vidéo, pour l'aperçu affiché dans Tamtam (cadre de la même origine seulement)."""
+        types = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".ttf": "font/ttf",
+                 ".woff2": "font/woff2"}
+        f = (folder / name).resolve()
+        if not f.is_relative_to(folder.resolve()) or not f.is_file() or f.suffix not in types:
+            return PlainTextResponse("introuvable", status_code=404)
+        return FileResponse(f, media_type=types[f.suffix], headers={
+            "Cache-Control": cache, "X-Frame-Options": "SAMEORIGIN",
+            "Content-Security-Policy": CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'")})
+
+    @app.get("/scene/{name}", include_in_schema=False)
+    async def scene_file(name: str):
+        return engine_file(video_render.SCENE_DIR, name, "no-cache")
+
+    @app.get("/fonts/{name:path}", include_in_schema=False)
+    async def font_file(name: str):
+        return engine_file(video_render.FONT_DIR, name, "public, max-age=86400")
 
     @app.get("/l/{code}", include_in_schema=False)
     async def short_link(code: str, request: Request):

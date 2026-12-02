@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import os
 import re
@@ -16,7 +17,7 @@ from PIL import Image
 
 from test_api import URL, client, login, ok, png_bytes, project  # noqa: F401 - fixtures partagées
 from tamtam import ai, media as media_mod
-from tamtam.video import clips, compose, director, music as mu, render, runner, scenario as sc
+from tamtam.video import clips, compose, director, look as lk, music as mu, render, runner, scenario as sc
 from tamtam.video.scenario import Scenario, Scene
 
 db = pytest.mark.skipif(not URL.rsplit("/", 1)[-1].endswith("_test"), reason="TEST_DATABASE_URL non défini")
@@ -68,6 +69,50 @@ def test_offline(ids, duration):
     for s in found:
         s, _ = sc.clean(s, m)
         assert s.scenes[-1].type == "fin" and abs(sc.total(s) - duration) <= 2 and any(x.media for x in s.scenes)
+
+
+def test_looks():
+    """Chaque réglage proposé existe dans le moteur ; trois thèmes différents, les moins récents d'abord."""
+    js, css = ((render.SCENE_DIR / n).read_text() for n in ("scene.js", "scene.css"))
+
+    def keys(name):
+        block = re.search(rf"const {name} = \{{(.*?)^\}};", js, re.S | re.M).group(1)
+        return set(re.findall(r"(?:^|[,{\s])([a-z0-9]+)(?:: |\()", block))
+
+    new = set(lk.BASE)
+    assert set(lk.THEMES) == new | {"punch", "clair", "neon"} and set(lk.BASE.values()) <= {"punch", "clair", "neon"}
+    assert new <= keys("DECOR") and new <= keys("THEME")
+    for name, table in (("font", "FONT"), ("anim", "REVEAL"), ("transition", "TRANSITION")):
+        assert set(lk.OPTIONS[name]) <= keys(table), name
+    assert all(f".fr-{k} " in css for k in lk.OPTIONS["frame"]) and all(f".f-{k} " in css for k in lk.OPTIONS["font"])
+    assert all(f"#stage.{k} " in css for k in lk.THEMES)
+    for url in re.findall(r"url\(/fonts/([^)]+)\)", css):
+        assert (render.FONT_DIR / url).is_file(), url
+    assert set(lk.PAIRS) == set(lk.THEMES)
+    for theme, pair in lk.PAIRS.items():
+        for k, values in pair.items():
+            for v in values:
+                assert lk.Look(theme=theme, **{k: v})
+    for bad in ({"theme": "x"}, {"font": "image"}, {"color": "red"}, {"background": "url(x)"}):
+        with pytest.raises(ValueError):
+            lk.Look(**bad)
+
+    order = list(lk.THEMES)
+    assert lk.vary(["", "", ""], []) == order[:3]
+    assert lk.vary(["", "", ""], order[:9]) == order[9:] + [order[8]]
+    assert lk.vary(["sport", "sport", "bd"], []) == ["sport", "magazine", "bd"]
+    assert lk.vary(["sport", "bd"], [], "doux") == ["doux", "doux"]
+    assert len(set(lk.vary(["", "bd", "inconnu"], order))) == 3
+
+
+def test_look_in_spec(tmp_path):
+    s = Scenario(style="neon", scenes=[Scene(type="texte", text="a", duration=6)])
+    p = {"name": "Jeu", "color": "#112233"}
+    old = render.build_spec(p, s, {}, tmp_path, tmp_path)
+    assert (old["style"], old["color"], old["look"]) == ("neon", "#112233", {})      # anciennes vidéos : inchangées
+    new = render.build_spec(p, s, {}, tmp_path, tmp_path, {**lk.Look(theme="bd", color="#FFFFFF", pace="calme").model_dump(),
+                                                           "bg_file": "x.jpg"})
+    assert (new["style"], new["color"], new["look"]) == ("bd", "#FFFFFF", {"pace": "calme", "bg": "/media/x.jpg"})
 
 
 def test_schema_matches_scene():
@@ -154,7 +199,7 @@ def test_claude(client, project, files, monkeypatch):  # noqa: F811
     key = f"m{m['id']}"
     scene = Scene(type="plein", media=key, start=3, duration=3, sound=True).model_dump()
     good = {"title": "Angle", "style": "neon", "scenes": [scene, {**scene, "type": "fin", "media": ""}]}
-    reply, calls = {"videos": [good, {**good, "style": "inconnu"}], "note": "Il manque un logo."}, []
+    reply, calls = {"videos": [{**good, "style": "bd"}, {**good, "style": "inconnu"}], "note": "Il manque un logo."}, []
 
     async def fake(_client, model, base):
         calls.append((model, base))
@@ -173,6 +218,9 @@ def test_claude(client, project, files, monkeypatch):  # noqa: F811
         texts = [b["text"] for b in blocks if b["type"] == "text"]
         assert sum(b["type"] == "image" for b in blocks) == 11                     # 10 images de la vidéo + la capture
         assert any("avec son" in t for t in texts) and "{scenes}" not in calls[0][1]["system"]
+        made = r["videos"][0]
+        assert made["look"]["theme"] == "bd" and made["scenario"]["style"] == "punch"      # style connu d'Android
+        assert re.search(r'"themes_recents": \[\s*"', texts[-1]) and '"theme_impose": ""' in texts[-1]
         ok(client.put("/api/v1/admin/ai", json={**settings, "daily_limit": 0}))
         assert client.post(url, json=body).status_code == 429 and len(calls) == 1
     finally:
@@ -913,3 +961,86 @@ def test_video_attached_to_post(client, project, files, monkeypatch):  # noqa: F
     assert e["id"] == by["fr"]["id"] and [p["language"] for p in e["posts"]] == ["fr", "en", "es"]
     for i in [other["id"], *(by[x]["id"] for x in ("fr", "en", "es"))]:
         ok(client.delete(f"/api/v1/posts/{i}"))
+
+
+# --- 1.16 : apparence
+
+@db
+@tools
+def test_look_api(client, project, files, monkeypatch):  # noqa: F811
+    pid, app = project["id"], client.app_ref
+    if runner.unavailable():
+        pytest.skip(runner.unavailable())
+    looks = ok(client.get("/api/v1/videos/status"))["looks"]
+    assert looks["themes"]["bd"] == "Bande dessinée" and looks["pairs"]["bd"]
+    m = upload(client, pid, "jeu.mp4", (files / "jeu.mp4").read_bytes())
+    img = upload(client, pid, "fond.png", png_bytes())
+    other = ok(client.post("/api/v1/projects", json={"name": "Autre fond"}), 201)
+    far = upload(client, other["id"], "loin.png", png_bytes())
+    url = f"/api/v1/projects/{pid}/videos"
+    body = {"mode": "types", "media_ids": [m["id"]], "music": False}
+    first, second = (ok(client.post(url, json=body), 201)["videos"] for _ in range(2))
+    a, b = ({v["look"]["theme"] for v in x} for x in (first, second))
+    assert len(a) == len(b) == 3 and not a & b                                  # les thèmes récents ne reviennent pas
+    assert all(v["scenario"]["style"] in ("punch", "clair", "neon") for v in first + second)
+    vids = ok(client.post(url, json={**body, "theme": "sport"}), 201)["videos"]
+    assert [v["look"]["theme"] for v in vids] == ["sport"] * 3
+    assert client.post(url, json={**body, "theme": "x"}).status_code == 422
+
+    v = vids[0]
+    one = f"/api/v1/videos/{v['id']}"
+    for bad in ({"theme": "x"}, {"color": "rouge"}, {"background": "image"}, {"background": "image", "bg_media": m["id"]},
+                {"background": "image", "bg_media": far["id"]}):
+        assert client.put(f"{one}/look", json=bad).status_code == 422, bad
+    look = {"theme": "papier", "color": "#123456", "font": "anton", "background": "image", "bg_media": img["id"]}
+    v = ok(client.put(f"{one}/look", json=look))
+    assert {k: v["look"][k] for k in look} == look and v["status"] == "draft"
+    # L'appli Android renvoie le scénario sans l'apparence : elle reste. Elle change de style : il remplace le thème.
+    v = ok(client.put(one, json={**v["scenario"], "title": "Android"}))
+    assert {k: v["look"][k] for k in look} == look
+    v2 = ok(client.put(one, json={**v["scenario"], "style": "clair"}))
+    assert v2["look"]["theme"] == "" and v2["look"]["font"] == "anton" and v2["scenario"]["style"] == "clair"
+    ok(client.put(f"{one}/look", json=look))
+
+    # Le fond est transmis au moteur, protégé pendant la file, puis signalé s'il a disparu.
+    seen = []
+
+    async def job(request, *_a):
+        seen.append(request["look"])
+        raise runner.JobError("arrêt du test")
+
+    async def work():
+        await runner.render_one(app, await runner.claim(app.state.pool))
+
+    monkeypatch.setattr(runner, "run_job", job)
+    ok(client.post(f"{one}/render"), 202)
+    assert client.delete(f"/api/v1/media/{img['id']}").status_code == 409
+    assert client.put(f"{one}/look", json={}).status_code == 409
+    client.portal.call(work)
+    assert seen[0]["theme"] == "papier" and seen[0]["bg_file"] == img["url"].split("/")[-1]
+    ok(client.delete(f"/api/v1/media/{img['id']}"))
+    assert "fond" in client.post(f"{one}/render").json()["detail"]
+    v = ok(client.put(f"{one}/look", json={"theme": "bd", "bg_media": 5}))
+    assert v["look"]["bg_media"] is None and ok(client.post(f"{one}/render"), 202)
+    client.portal.call(work)
+    assert "bg_file" not in seen[1]
+
+    # Aperçu : image d'un extrait, et fichiers du moteur dans un cadre de la même origine seulement.
+    r = client.get(f"{one}/frames/m{m['id']}?at=4")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and "private" in r.headers["cache-control"]
+    red, _, blue = Image.open(io.BytesIO(r.content)).convert("RGB").getpixel((100, 100))
+    assert blue > 180 > red
+    for at in ("999", "-5", "nan", "inf"):
+        assert client.get(f"{one}/frames/m{m['id']}?at={at}").status_code == 200, at
+    assert client.get(f"{one}/frames/m{img['id']}").status_code == 404
+    assert client.get(f"{one}/frames/x%27").status_code == 404
+    cookies = dict(client.cookies)
+    client.cookies.clear()
+    assert client.get(f"{one}/frames/m{m['id']}").status_code == 401
+    client.cookies.update(cookies)
+    page = client.get("/scene/index.html")
+    assert page.headers["x-frame-options"] == "SAMEORIGIN" and "frame-ancestors 'self'" in page.headers["content-security-policy"]
+    assert client.get("/fonts/themes/anton-latin-400-normal.woff2").headers["content-type"] == "font/woff2"
+    for bad in ("/scene/..%2frender.py", "/fonts/..%2flook.py", "/fonts/%2e%2e/main.py", "/fonts/OFL.txt", "/scene/x.js"):
+        r = client.get(bad)
+        assert r.status_code == 404 or "from __future__" not in r.text, bad

@@ -281,3 +281,11 @@ fieldset.plain { display: contents; border: 0; margin: 0; padding: 0; min-width:
 .prep-media { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; flex: none; }
 .vid-wait { cursor: default; text-align: center; }
 #autosave[data-state="error"], #autosave[data-state="conflict"] { color: var(--bad); font-weight: 600; }
+
+/* Apparence des vidéos */
+.look-strip { overflow-x: auto; max-width: 100%; border-radius: 10px; background: var(--sunk); }
+.look-strip > div { overflow: hidden; position: relative; }
+.look-strip iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.look-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.look-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: inherit; cursor: pointer; font: inherit; min-width: 0; }
+.look-card:hover, .look-card:focus-visible { border-color: var(--accent); }

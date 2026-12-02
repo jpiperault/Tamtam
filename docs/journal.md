@@ -1,5 +1,28 @@
 # Journal
 
+## 1.16.0 — 30 novembre 2026
+
+- **8 nouveaux thèmes de vidéo**, en plus de Punch, Clair et Néon : Bande dessinée, Magazine, Arcade pixel, Dégradé
+  doux, Sport, Papier découpé, Cinéma et Minimal. Chacun a sa police, son décor, ses cadres et ses mouvements.
+- **Réglages par vidéo** : deux couleurs, police, fond (dont une image), cadre, arrivée du texte, transition et rythme.
+  Le moteur corrige les couleurs pour garder les textes lisibles.
+- **Aperçu de chaque scène** dans le navigateur, sans attendre la fabrication, comparaison des thèmes et
+  **Surprends-moi**.
+- **Claude choisit un thème** pour chaque scénario, en tenant compte des thèmes récents. Deux scénarios proposés
+  ensemble n'ont jamais le même, sauf si vous en imposez un.
+- Technique : migration 0019 (`videos.look`, à part du scénario pour l'appli Android), `video/look.py`, `PUT
+  /videos/{id}/look`, `GET /videos/{id}/frames/{key}`, `/scene` et `/fonts` (même moteur pour l'aperçu et la vidéo).
+  8 polices ajoutées sans modification depuis les paquets @fontsource 5.3.0, sous licence SIL Open Font License.
+
+Vérifié : 97 tests dans l'image finale et 23 contrôles dans le navigateur en mode simulation, dont une vraie vidéo
+(thème Papier découpé). Contraste d'au moins 3 pour les 2 838 textes mesurés (thèmes, fonds et secondes couleurs), sauf
+ceux à contour noir de Bande dessinée, vérifiés à l'œil. Textes très longs sans dépassement avec les 110 combinaisons
+de thème et de police. Punch, Clair et Néon : 28 moments comparés à l'ancien moteur sur 3 rendus de chaque version, avec
+au moins une image identique à chaque fois (Chromium ne dessine pas toujours exactement la même). Mémoire hors cache :
+512 à 591 Mo pour 6 thèmes mesurés sur la même vidéo courte, contre 558 Mo pour Punch. Bande dessinée demande 19 % de
+calcul de plus que Punch, comme Néon (mesuré sur les maquettes). **Pas encore vérifié** : choix des thèmes par le vrai
+Claude, aperçu dans Safari et Firefox, vraie appli Android, Hangar, toutes les combinaisons de réglages.
+
 ## 1.15.0 — 30 novembre 2026
 
 - **Plusieurs posts en parallèle** : chaque post est enregistré automatiquement en brouillon. Un bandeau dans l'écran

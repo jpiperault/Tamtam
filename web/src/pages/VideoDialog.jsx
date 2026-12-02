@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { MusicDialog, MusicPicker } from "./Music.jsx";
-import { Chip, Dialog, Icon, Loading, Seg, useRun } from "../ui.jsx";
+import { LookEditor } from "./VideoLook.jsx";
+import { Chip, Dialog, Icon, Loading, useRun } from "../ui.jsx";
 
 // « Créer une vidéo » : choix des médias, 3 scénarios à relire, fabrication en arrière-plan, ajout au post.
 
 const SCENES = { accroche: "Accroche", telephone: "Média dans un cadre", zoom: "Zoom", plein: "Plein écran", duo: "Deux médias", texte: "Texte seul", fin: "Fin" };
-const STYLES = { punch: "Punch", clair: "Clair", neon: "Néon" };
 const STATUS = { draft: ["à relire", "neutral"], queued: ["en attente", "info"], rendering: ["en fabrication", "info"], done: ["prête", "ok"], error: ["échec", "bad"] };
 const active = (v) => v.status === "queued" || v.status === "rendering";
 const seconds = (s) => Math.round(s.scenes.reduce((n, x) => n + (Number(x.duration) || 0), 0) * 10) / 10;
@@ -61,25 +61,40 @@ function SceneEditor({ sc, n, count, media, onChange, onMove, onRemove }) {
 const NUMBERS = ["duration", "start", "start2", "focus_x", "focus_y", "zoom"];
 const toSend = (s) => ({ ...s, scenes: s.scenes.map((x) => ({ ...x, ...Object.fromEntries(NUMBERS.map((k) => [k, Number(x[k]) || 0])) })) });
 
-function VideoCard({ v, lib, added, target, onQueued, onDirty, onChange, onRemoved, onUse }) {
+function VideoCard({ v, lib, project, files, catalog, added, target, onQueued, onDirty, onChange, onRemoved, onUse }) {
   const run = useRun();
   const [edit, setEdit] = useState(null);      // scénario modifié, pas encore enregistré
+  const [look, setLook] = useState(null);      // apparence modifiée, pas encore enregistrée
   const [open, setOpen] = useState(false);
+  const [styled, setStyled] = useState(false);
   const [busy, setBusy] = useState(false);
+  const changed = Boolean(edit || look);
   const s = edit || v.scenario;
   const change = (next) => { setEdit(next); onDirty(v.id, true); };
   const scenes = (list) => change({ ...s, scenes: list });
   const save = async () => {
-    const r = await run(() => api.put(`/videos/${v.id}`, toSend(s)), "Scénario enregistré");
-    if (r) { setEdit(null); onDirty(v.id, false); onChange(r); }
+    let r;
+    if (edit) {
+      r = await run(() => api.put(`/videos/${v.id}`, toSend(s)), look ? undefined : "Scénario enregistré");
+      if (!r) return null;
+      setEdit(null);
+      onChange(r);
+    }
+    if (look) {
+      r = await run(() => api.put(`/videos/${v.id}/look`, look), edit ? "Scénario et apparence enregistrés" : "Apparence enregistrée");
+      if (!r) return null;
+      setLook(null);
+      onChange(r);
+    }
+    onDirty(v.id, false);
     return r;
   };
   const act = (fn) => async () => { setBusy(true); await fn(); setBusy(false); };
   const render = act(async () => {
-    if (edit && !(await save())) return;
+    if (changed && !(await save())) return;
     const r = await run(async () => api.post(`/videos/${v.id}/render`, { post_id: target ? await target() : null }),
       target ? "Fabrication demandée : la vidéo s'ajoutera à ce post" : "Fabrication demandée");
-    if (r) { setOpen(false); onChange(r); onQueued(); }
+    if (r) { setOpen(false); setStyled(false); onChange(r); onQueued(); }
   });
   const remove = act(async () => {
     if (!window.confirm("Supprimer ce scénario ? Une vidéo déjà fabriquée reste dans la médiathèque.")) return;
@@ -98,13 +113,14 @@ function VideoCard({ v, lib, added, target, onQueued, onDirty, onChange, onRemov
       {v.status === "rendering" && <div className="stack" style={{ gap: 4 }}><progress max={100} value={v.progress} style={{ width: "100%" }} /><span className="small muted">{v.progress} % · vous pouvez fermer cette fenêtre, la fabrication continue.</span></div>}
       {v.result && <video className="vid-result" src={v.result.url} controls playsInline preload="metadata" />}
       {v.result && v.status !== "done" && !active(v) && <span className="small muted">C'est la dernière version fabriquée : elle ne tient pas compte des changements faits depuis.</span>}
-      {v.result && edit && <span className="small muted">Vos changements ne sont pas encore dans cette vidéo.</span>}
+      {v.result && changed && <span className="small muted">Vos changements ne sont pas encore dans cette vidéo.</span>}
       {!active(v) && !open && <ol className="small vid-summary">{s.scenes.map((x, i) => <li key={i}>{SCENES[x.type]}{x.text ? ` : ${x.text}` : ""} <span className="muted">({x.duration} s)</span></li>)}</ol>}
       {!active(v) && lib && <MusicPicker v={v} lib={lib} onChange={onChange} />}
       {v.notes.map((n, i) => <span key={i} className="small muted">{n}</span>)}
+      {!active(v) && styled && <LookEditor v={v} scenario={s} look={look || v.look} project={project} lib={files} catalog={catalog}
+        onChange={(l) => { setLook(l); onDirty(v.id, true); }} />}
       {!active(v) && open && (
         <div className="stack">
-          <Seg label="Style" value={s.style} onChange={(style) => change({ ...s, style })} options={Object.entries(STYLES).map(([value, l]) => ({ value, label: l }))} />
           {s.scenes.map((x, i) => (
             <SceneEditor key={i} sc={x} n={i} count={s.scenes.length} media={v.media}
               onChange={(y) => scenes(s.scenes.map((z, j) => (j === i ? y : z)))}
@@ -119,11 +135,12 @@ function VideoCard({ v, lib, added, target, onQueued, onDirty, onChange, onRemov
       <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
         {v.status !== "rendering" && <button type="button" className="btn small ghost" disabled={busy} onClick={remove}>{v.status === "queued" ? "Retirer de la file" : "Supprimer"}</button>}
         {!active(v) && <>
+          <button type="button" className="btn small vid-look" aria-expanded={styled} onClick={() => setStyled(!styled)}><Icon name="image" size={14} />{styled ? "Masquer l'apparence" : "Aperçu et apparence"}</button>
           <button type="button" className="btn small vid-edit" onClick={() => setOpen(!open)}>{open ? "Replier" : "Modifier"}</button>
-          {edit && <button type="button" className="btn small vid-save" disabled={busy} onClick={act(save)}>Enregistrer</button>}
-          <button type="button" className={`btn small vid-render${v.status === "done" && !edit ? "" : " primary"}`} disabled={busy} onClick={render}>{v.result ? "Refaire la vidéo" : "Fabriquer la vidéo"}</button>
+          {changed && <button type="button" className="btn small vid-save" disabled={busy} onClick={act(save)}>Enregistrer</button>}
+          <button type="button" className={`btn small vid-render${v.status === "done" && !changed ? "" : " primary"}`} disabled={busy} onClick={render}>{v.result ? "Refaire la vidéo" : "Fabriquer la vidéo"}</button>
         </>}
-        {v.result && v.status === "done" && <button type="button" className="btn small primary vid-use" disabled={!!edit || added} onClick={() => onUse(v.result, v.credit)}>{added ? "Dans le post" : "Ajouter au post"}</button>}
+        {v.result && v.status === "done" && <button type="button" className="btn small primary vid-use" disabled={changed || added} onClick={() => onUse(v.result, v.credit)}>{added ? "Dans le post" : "Ajouter au post"}</button>}
       </div>
     </div>
   );
@@ -134,8 +151,9 @@ export function VideoDialog({ project, media, target, onQueued, onUse, onClose }
   const run = useRun();
   const [status, setStatus] = useState(null);
   const [lib, setLib] = useState(null);
+  const [files, setFiles] = useState([]);      // toute la médiathèque, pour l'aperçu
   const [videos, setVideos] = useState([]);
-  const [f, setF] = useState({ media_ids: media.filter((m) => !m.filename?.startsWith("video-promo-")).slice(0, 12).map((m) => m.id), logo_id: null, cta: "Téléchargez l'appli", duration: 15, instructions: "" });
+  const [f, setF] = useState({ media_ids: media.filter((m) => !m.filename?.startsWith("video-promo-")).slice(0, 12).map((m) => m.id), logo_id: null, cta: "Téléchargez l'appli", duration: 15, theme: "", instructions: "" });
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const [music, setMusic] = useState(null);
@@ -153,7 +171,7 @@ export function VideoDialog({ project, media, target, onQueued, onUse, onClose }
     alive.current = true;
     loadMusic();
     api.get("/videos/status").then(setStatus).catch((e) => setStatus({ available: false, reason: e.message }));
-    api.get(`/projects/${project.id}/media`).then((l) => setLib(l.filter((m) => !m.filename.startsWith("video-promo-")))).catch(() => setLib([]));
+    api.get(`/projects/${project.id}/media`).then((l) => { setFiles(l); setLib(l.filter((m) => !m.filename.startsWith("video-promo-"))); }).catch(() => setLib([]));
     api.get(`/projects/${project.id}/videos`).then(setVideos).catch(() => {});
     return () => { alive.current = false; };
   }, [project.id, loadMusic]);
@@ -183,6 +201,7 @@ export function VideoDialog({ project, media, target, onQueued, onUse, onClose }
       const m = await run(() => api.upload(`/projects/${project.id}/media`, file));
       if (m) {
         setLib((l) => [m, ...(l || [])]);
+        setFiles((l) => [m, ...l]);
         setF((cur) => (cur.media_ids.length < status.max_media ? { ...cur, media_ids: [...cur.media_ids, m.id] } : cur));
       }
     }
@@ -230,6 +249,9 @@ export function VideoDialog({ project, media, target, onQueued, onUse, onClose }
                 options={{ "": "Aucun (première lettre du nom)", ...Object.fromEntries(lib.filter((m) => m.kind === "image").map((m) => [m.id, m.filename || `Image ${m.id}`])) }} /></label>
             <label className="field">Appel à l'action<input id="vid-cta" className="input" maxLength={60} value={f.cta} onChange={(e) => set({ cta: e.target.value })} /></label>
             <label className="field">Durée visée (8 à 45 s)<Num min={8} max={45} value={f.duration} onChange={(duration) => set({ duration })} /></label>
+            <label className="field">Thème<select id="vid-theme" className="select" value={f.theme} onChange={(e) => set({ theme: e.target.value })}>
+              <option value="">Trois thèmes différents</option>
+              {Object.entries(status.looks.themes).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           </div>
           <label className="field">Consigne pour Claude (facultative)<textarea className="textarea" style={{ minHeight: 56 }} maxLength={2000} value={f.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder="« tutoie », « insiste sur les parties entre amis »…" /></label>
           {music && (
@@ -252,7 +274,7 @@ export function VideoDialog({ project, media, target, onQueued, onUse, onClose }
           {target && <label className="check small"><input id="vid-attach" type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} />
             <span>Ajouter la vidéo à ce post dès qu'elle est prête, même si je prépare un autre post. Si le post contient déjà une autre vidéo, la nouvelle n'est pas ajoutée.</span></label>}
           <div ref={listRef} className="stack" id="vid-list">
-            {videos.map((v) => <VideoCard key={v.id} v={v} lib={music} target={target && attach ? target : null} onQueued={onQueued} added={media.some((m) => m.id === v.result?.id)} onDirty={onDirty} onChange={replace}
+            {videos.map((v) => <VideoCard key={v.id} v={v} lib={music} project={project} files={files} catalog={status.looks} target={target && attach ? target : null} onQueued={onQueued} added={media.some((m) => m.id === v.result?.id)} onDirty={onDirty} onChange={replace}
               onRemoved={(id) => setVideos((l) => l.filter((x) => x.id !== id))} onUse={use} />)}
           </div>
           {songs && <MusicDialog lib={music} onChange={loadMusic} onClose={closeSongs} />}

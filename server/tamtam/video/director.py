@@ -15,7 +15,8 @@ from pydantic import ValidationError
 from .. import ai
 from . import clips
 from .music import MOODS
-from .scenario import SCENES, STYLES, Scenario
+from .look import BASE, THEMES
+from .scenario import SCENES, Scenario
 
 MAX_IMAGES = 30          # captures + images extraites des vidéos, par demande
 MAX_PER_VIDEO = 10
@@ -32,7 +33,7 @@ dans le cadre de ces règles.
 Scènes disponibles :
 {scenes}
 
-Styles : {styles}
+Thèmes (champ style) : {styles}
 
 Règles :
 - La première scène doit capter l'attention en moins de 2 secondes : une situation, une question ou un moment fort, \
@@ -51,6 +52,8 @@ tout l'écran, sinon « auto ».
 images ; si l'action occupe tout l'écran, choisis plutôt la scène « telephone » ou laisse text vide.
 - Textes courts, lisibles en une seconde ou deux : text 8 mots au plus, sub 12 mots au plus. Ne répète pas ce que \
 l'écran affiche déjà. Aucun emoji.
+- style : un thème différent pour chaque scénario, adapté à l'angle et à l'appli. Évite ceux de themes_recents si \
+d'autres conviennent. Si theme_impose n'est pas vide, utilise-le pour les trois.
 - N'invente rien : ni fonction, ni chiffre, ni avis, ni prix, ni récompense. Appuie-toi seulement sur la présentation \
 et sur ce que tu vois.
 - Reste adapté aux règles des réseaux. Si un média montre une information personnelle (nom réel, numéro, adresse, \
@@ -72,7 +75,7 @@ def schema(ids: list[str], music: list[str] | None = None) -> dict:
                   "fit": {"type": "string", "enum": ["auto", "remplir", "entier"]},
                   "place": {"type": "string", "enum": ["bas", "haut"]},
                   "focus_x": num, "focus_y": num, "zoom": num, "sound": {"type": "boolean"}})
-    video = ai._obj({"title": text, "style": {"type": "string", "enum": list(STYLES)},
+    video = ai._obj({"title": text, "style": {"type": "string", "enum": list(THEMES)},
                   "music": {"type": "string", "enum": ["", *(music or [])]},
                   "scenes": {"type": "array", "items": scene}})
     return ai._obj({"videos": {"type": "array", "items": video}, "note": text})
@@ -110,7 +113,8 @@ def build_content(project: dict, media: dict[str, dict], tracks: list[dict] | No
                 if clips.still(m["path"], t, out, EDGE):
                     blocks += [{"type": "text", "text": f"{mid} à {t:g} s"}, _block(out)]
     info = {"nom": project["name"], "presentation": project["description"], "appel_a_l_action": project["cta"],
-            "duree_visee_s": project["duration"]}
+            "duree_visee_s": project["duration"], "themes_recents": project.get("recent", [])[:6],
+            "theme_impose": project.get("theme", "")}
     songs = [{"id": f"t{t['id']}", "titre": t["title"], "ambiance": MOODS[t["mood"]], "description": t["description"],
               "duree_s": round(t["duration_s"])} for t in tracks or []]
     blocks.append({"type": "text", "text": "<musiques>\n" + json.dumps(songs, ensure_ascii=False) + "\n</musiques>\n\n"
@@ -120,8 +124,8 @@ def build_content(project: dict, media: dict[str, dict], tracks: list[dict] | No
     return blocks
 
 
-def parse(raw: str) -> tuple[list[tuple[Scenario, str]], str]:
-    """Scénarios, chacun avec l'identifiant de sa musique (« t12 » ou vide), et remarque."""
+def parse(raw: str) -> tuple[list[tuple[Scenario, str, str]], str]:
+    """Scénarios, chacun avec l'identifiant de sa musique (« t12 » ou vide) et son thème, et remarque."""
     try:
         d = json.loads(raw)
         videos, note = d["videos"], str(d.get("note") or "")
@@ -130,8 +134,12 @@ def parse(raw: str) -> tuple[list[tuple[Scenario, str]], str]:
     out = []
     for v in videos[:3]:
         try:
-            out.append((Scenario.model_validate(v), str(v.get("music") or "")))
-        except ValidationError:
+            theme = v["style"]
+            if theme not in THEMES:
+                continue
+            v = {**v, "style": BASE.get(theme, theme)}
+            out.append((Scenario.model_validate(v), str(v.get("music") or ""), theme))
+        except (ValidationError, KeyError, TypeError):
             continue      # un scénario mal formé n'empêche pas de garder les autres
     if not out:
         raise ai.AIError("Claude n'a proposé aucun scénario utilisable : relancez")
@@ -139,10 +147,10 @@ def parse(raw: str) -> tuple[list[tuple[Scenario, str]], str]:
 
 
 async def direct(api_key: str, model: str, ids: list[str], content: list[dict],
-                 music: list[str] | None = None) -> tuple[list[tuple[Scenario, str]], str, dict]:
-    """(scénarios avec leur musique, remarque, consommation de jetons)."""
+                 music: list[str] | None = None) -> tuple[list[tuple[Scenario, str, str]], str, dict]:
+    """(scénarios avec leur musique et leur thème, remarque, consommation de jetons)."""
     system = SYSTEM.format(scenes="\n".join(f"- {k} : {v}" for k, v in SCENES.items()),
-                           styles=" ; ".join(f"{k} ({v})" for k, v in STYLES.items()))
+                           styles=" ; ".join(f"{k} ({v[1]})" for k, v in THEMES.items()))
     msg = await ai._call(ai.get_client(api_key), model, dict(
         max_tokens=16000, system=system, messages=[{"role": "user", "content": content}],
         output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema(ids, music)}}))

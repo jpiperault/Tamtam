@@ -40,3 +40,171 @@ body { width: 1080px; height: 1920px; overflow: hidden; background: #000; font-f
 .name { font-size: 92px; font-weight: 700; line-height: 1.05; letter-spacing: -.02em; max-width: 100%; overflow-wrap: anywhere; }
 .cta { font-size: 46px; font-weight: 700; padding: 32px 56px; border-radius: 99px; background: var(--accent);
   color: var(--onaccent); max-width: 100%; }
+
+/* --- Thèmes 2 : polices libres (OFL, voir fonts/themes) */
+@font-face { font-family: "Jersey 10"; font-weight: 400; src: url(/fonts/themes/jersey-10-latin-400-normal.woff2); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: "Jersey 10"; font-weight: 400; src: url(/fonts/themes/jersey-10-latin-ext-400-normal.woff2); unicode-range: U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0; }
+@font-face { font-family: "Bangers"; font-weight: 400; src: url(/fonts/themes/bangers-latin-400-normal.woff2); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: "Bangers"; font-weight: 400; src: url(/fonts/themes/bangers-latin-ext-400-normal.woff2); unicode-range: U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0; }
+@font-face { font-family: "Playfair Display"; font-weight: 800; src: url(/fonts/themes/playfair-display-latin-800-normal.woff2); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: "Playfair Display"; font-weight: 800; src: url(/fonts/themes/playfair-display-latin-ext-800-normal.woff2); unicode-range: U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0; }
+@font-face { font-family: "Outfit"; font-weight: 400; src: url(/fonts/themes/outfit-latin-400-normal.woff2); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: "Outfit"; font-weight: 400; src: url(/fonts/themes/outfit-latin-ext-400-normal.woff2); unicode-range: U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0; }
+@font-face { font-family: "Outfit"; font-weight: 700; src: url(/fonts/themes/outfit-latin-700-normal.woff2); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: "Outfit"; font-weight: 700; src: url(/fonts/themes/outfit-latin-ext-700-normal.woff2); unicode-range: U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0; }
+@font-face { font-family: "Nunito"; font-weight: 400; src: url(/fonts/themes/nunito-latin-400-normal.woff2); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: "Nunito"; font-weight: 400; src: url(/fonts/themes/nunito-latin-ext-400-normal.woff2); unicode-range: U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0; }
+@font-face { font-family: "Nunito"; font-weight: 800; src: url(/fonts/themes/nunito-latin-800-normal.woff2); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: "Nunito"; font-weight: 800; src: url(/fonts/themes/nunito-latin-ext-800-normal.woff2); unicode-range: U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0; }
+@font-face { font-family: "Fredoka"; font-weight: 400; src: url(/fonts/themes/fredoka-latin-400-normal.woff2); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: "Fredoka"; font-weight: 400; src: url(/fonts/themes/fredoka-latin-ext-400-normal.woff2); unicode-range: U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0; }
+@font-face { font-family: "Fredoka"; font-weight: 600; src: url(/fonts/themes/fredoka-latin-600-normal.woff2); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: "Fredoka"; font-weight: 600; src: url(/fonts/themes/fredoka-latin-ext-600-normal.woff2); unicode-range: U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0; }
+@font-face { font-family: "Anton"; font-weight: 400; src: url(/fonts/themes/anton-latin-400-normal.woff2); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: "Anton"; font-weight: 400; src: url(/fonts/themes/anton-latin-ext-400-normal.woff2); unicode-range: U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0; }
+@font-face { font-family: "Bebas Neue"; font-weight: 400; src: url(/fonts/themes/bebas-neue-latin-400-normal.woff2); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: "Bebas Neue"; font-weight: 400; src: url(/fonts/themes/bebas-neue-latin-ext-400-normal.woff2); unicode-range: U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0; }
+
+.deco { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.deco > * { position: absolute; }
+/* Sur une image, le texte est dans un cartouche du thème au lieu d'un dégradé noir. */
+.th .panel { width: auto; max-width: 880px; padding: 30px 38px; text-shadow: none; }
+.th .shade { display: none; }
+.th .shade.all { display: block; }
+.th .card img { display: block; }
+
+#stage.arcade { --bg: var(--dark); --ink: #FFFFFF; --accent: var(--bright); --onaccent: #0B0B14; }
+.arcade .txt, .arcade .name, .arcade .cta, .arcade .letter { font-family: "Jersey 10", Inter; font-weight: 400; letter-spacing: .01em; font-variant-ligatures: none; }
+.arcade .txt { text-shadow: 7px 7px 0 var(--shadow); line-height: 1.12; }
+.arcade .sub { font-family: Inter; text-shadow: none; }
+.arcade .px { background: var(--accent); }
+.arcade .floor { left: 0; bottom: 0; width: 1080px; height: 240px; background:
+  repeating-linear-gradient(90deg, rgba(0,0,0,.35) 0 8px, transparent 8px 120px), repeating-linear-gradient(0deg, rgba(0,0,0,.35) 0 8px, transparent 8px 60px), var(--c); }
+.arcade .card { border: 0; border-radius: 0; box-shadow: 0 -14px 0 var(--accent), 0 14px 0 var(--accent), -14px 0 0 var(--accent), 14px 0 0 var(--accent), 30px 30px 0 rgba(0,0,0,.5); }
+.arcade .panel { background: #0B0B14; color: #fff; text-shadow: none; box-shadow: 0 -10px 0 var(--accent), 0 10px 0 var(--accent), -10px 0 0 var(--accent), 10px 0 0 var(--accent); }
+.arcade .logo { border-radius: 0; box-shadow: 0 -14px 0 #fff, 0 14px 0 #fff, -14px 0 0 #fff, 14px 0 0 #fff; }
+.arcade .name { font-size: 130px; }
+.arcade .cta { font-size: 70px; border-radius: 0; box-shadow: 0 14px 0 var(--shadow); }
+
+#stage.bd { --bg: var(--pop); --ink: #FFFFFF; --accent: #FFFFFF; --onaccent: #111; }
+.bd .txt, .bd .name, .bd .letter, .bd .cta { font-family: Bangers, Inter; font-weight: 400; letter-spacing: .025em; }
+.bd .txt, .bd .name { -webkit-text-stroke: 18px #111; paint-order: stroke fill; line-height: 1.18; }
+.bd .txt span { padding: 0 .04em; }
+.bd .txt span.sub, .bd .sub { font-family: Inter; font-weight: 700; -webkit-text-stroke: 9px #111; opacity: 1; letter-spacing: 0; }
+.bd .name { font-size: 130px; }
+.bd .rays { left: -700px; top: -280px; width: 2480px; height: 2480px; will-change: transform; background: repeating-conic-gradient(var(--ray) 0 9deg, transparent 9deg 18deg); }
+/* Trame : des points de plus en plus gros vers le bas, sans masque (lent à calculer). */
+.bd .dots { left: 0; bottom: 0; width: 1080px; height: 792px; background-repeat: repeat-x; background-size: 44px 44px; }
+.bd .card { border: 12px solid #111; border-radius: 10px; box-shadow: 24px 24px 0 #111; }
+.bd .panel { background: var(--light); color: #111; border: 9px solid #111; -webkit-text-stroke: 0; box-shadow: 16px 16px 0 #111; }
+.bd .panel .sub { -webkit-text-stroke: 0; }
+.bd .logo { border: 12px solid #111; border-radius: 40px; box-shadow: 18px 18px 0 #111; }
+.bd .cta { background: var(--light); color: #111; border: 9px solid #111; border-radius: 16px; box-shadow: 14px 14px 0 #111; font-size: 64px; }
+
+#stage.magazine { --bg: #F5F1E8; --ink: #17140F; --accent: var(--deep); --onaccent: #FFFFFF; }
+.magazine .txt, .magazine .name, .magazine .letter { font-family: "Playfair Display", serif; font-weight: 800; letter-spacing: -.025em; line-height: 1.04; }
+.magazine .sub { font-family: Inter; }
+.magazine .band { right: 0; top: 0; width: 120px; height: 1920px; background: var(--deep); }
+.magazine .rule { left: 70px; top: 178px; width: 840px; height: 5px; background: var(--ink); transform-origin: 0 0; }
+.magazine .folio { left: 70px; bottom: 50px; font: 800 190px/1 "Playfair Display", serif; color: var(--deep); opacity: .14; }
+.magazine .card { border: 0; border-radius: 0; box-shadow: 26px 26px 0 var(--deep); }
+.magazine .panel { background: #F5F1E8; color: #17140F; border-left: 18px solid var(--deep); }
+.magazine .end { align-items: flex-start; text-align: left; right: 190px; }
+.magazine .logo { border-radius: 0; width: 220px; height: 220px; }
+.magazine .name { font-size: 128px; }
+.magazine .cta { border-radius: 0; }
+
+#stage.minimal { --bg: #FFFFFF; --ink: #101314; --accent: var(--deep); --onaccent: #FFFFFF; }
+.minimal .txt, .minimal .name, .minimal .cta, .minimal .letter { font-family: Outfit, Inter; font-weight: 700; letter-spacing: -.03em; }
+.minimal .sub { font-family: Outfit, Inter; color: #4A5254; opacity: 1; }
+.minimal .disc { left: 70px; top: 130px; width: 56px; height: 56px; border-radius: 50%; background: var(--deep); }
+.minimal .card { border: 0; border-radius: 44px; box-shadow: 0 0 0 3px #E3E7E8, 0 40px 80px rgba(16,19,20,.14); }
+.minimal .panel { background: #fff; color: #101314; border-radius: 36px; }
+.minimal .end { align-items: flex-start; text-align: left; }
+.minimal .logo { width: 200px; height: 200px; border-radius: 50%; }
+.minimal .name { font-size: 120px; }
+
+#stage.doux { --bg: linear-gradient(160deg, var(--p1), var(--p2)); --ink: var(--night); --accent: var(--deep); --onaccent: #FFFFFF; }
+.doux .txt, .doux .name, .doux .cta, .doux .letter { font-family: Nunito, Inter; font-weight: 800; letter-spacing: -.02em; }
+.doux .sub { font-family: Nunito, Inter; opacity: 1; }
+.doux .cloud { left: 0; top: 0; width: 1080px; height: 1920px; }
+.doux .card { background-clip: padding-box; border: 16px solid rgba(255,255,255,.75); border-radius: 76px; box-shadow: 0 30px 50px rgba(40,30,80,.2); }
+.doux .panel { background: rgba(255,255,255,.93); color: var(--night); border-radius: 52px; }
+.doux .logo { border-radius: 90px; border: 14px solid rgba(255,255,255,.8); }
+
+#stage.papier { --bg: #F3E9D6; --ink: #2A211B; --accent: var(--deep); --onaccent: #FFFFFF; }
+.papier .txt, .papier .name, .papier .cta, .papier .letter { font-family: Fredoka, Inter; font-weight: 600; letter-spacing: -.01em; }
+.papier .sub { font-family: Fredoka, Inter; opacity: 1; }
+.papier svg { left: 0; top: 0; width: 1080px; height: 1920px; overflow: visible; }
+.papier .card { border: 22px solid #FFFDF8; border-bottom-width: 64px; border-radius: 4px; box-shadow: 0 22px 34px rgba(60,40,20,.32); overflow: visible; }
+.tape { position: absolute; left: 50%; top: -62px; width: 230px; height: 70px; margin-left: -115px; background: rgba(255,226,140,.86);
+  clip-path: polygon(0 0, 100% 0, 97% 20%, 100% 40%, 97% 60%, 100% 80%, 98% 100%, 0 100%, 3% 80%, 0 60%, 3% 40%, 0 20%); transform: rotate(-3deg); }
+.papier .panel { background: #FFFDF8; color: #2A211B; clip-path: polygon(0 4%, 30% 0, 62% 3%, 100% 0, 99% 50%, 100% 97%, 66% 100%, 34% 97%, 0 100%, 1% 50%); padding: 40px 46px; }
+.papier .logo { border: 16px solid #FFFDF8; border-radius: 50%; box-shadow: 0 16px 26px rgba(60,40,20,.3); }
+.papier .cta { border-radius: 12px; box-shadow: 0 12px 20px rgba(60,40,20,.3); }
+
+#stage.sport { --bg: var(--dark); --ink: #FFFFFF; --accent: var(--bright); --onaccent: #0B0B10; }
+.sport .txt, .sport .name, .sport .cta, .sport .letter { font-family: Anton, Inter; font-weight: 400; letter-spacing: .005em; text-transform: uppercase; line-height: 1.16; }
+.sport .sub { font-family: Inter; text-transform: none; font-weight: 700; }
+.sport .stripe { left: -500px; width: 2200px; height: 150px; background: var(--bright); }
+.sport .card { border: 0 solid var(--bright); border-width: 14px 0 0 14px; border-radius: 0; box-shadow: none; clip-path: polygon(0 0, 100% 0, 100% 93%, 88% 100%, 0 100%); }
+.sport .panel { background: var(--bright); color: #0B0B10; clip-path: polygon(0 0, 100% 0, calc(100% - 44px) 100%, 0 100%); padding: 26px 90px 26px 40px; }
+.sport .end { align-items: flex-start; text-align: left; }
+.sport .name { font-size: 150px; }
+.sport .logo { border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 80%, 80% 100%, 0 100%); }
+.sport .cta { border-radius: 0; font-size: 58px; clip-path: polygon(0 0, 100% 0, calc(100% - 34px) 100%, 0 100%); padding-right: 90px; }
+
+#stage.cinema { --bg: radial-gradient(ellipse at 50% 42%, var(--warm), #060507 68%); --ink: #F7F1E3; --accent: var(--gold); --onaccent: #17120A; }
+.cinema .txt, .cinema .name, .cinema .cta, .cinema .letter { font-family: "Bebas Neue", Inter; font-weight: 400; letter-spacing: .055em; line-height: 1.1; }
+.cinema .sub { font-family: Inter; letter-spacing: .01em; }
+.cinema .mid, .cinema .top { text-align: center; }
+.cinema .mid { left: 100px; }
+.cinema .leak { width: 1500px; height: 1500px; border-radius: 50%; background: radial-gradient(circle, rgba(233,201,138,.22), transparent 62%); }
+.cinema .bar { left: 0; width: 1080px; height: 130px; background: #000; }
+.cinema .card { border: 3px solid var(--gold); border-radius: 0; box-shadow: 0 40px 100px #000; }
+.cinema .panel { background: rgba(6,5,7,.86); color: #F7F1E3; border-top: 3px solid var(--gold); border-bottom: 3px solid var(--gold); }
+.cinema .logo { border-radius: 0; border: 3px solid var(--gold); }
+.cinema .logo.letter { background: transparent; color: var(--gold); }
+.cinema .name { font-size: 130px; }
+.cinema .cta { font-size: 60px; border-radius: 0; background: transparent; color: var(--gold); border: 3px solid var(--gold); }
+
+/* Bord du thème autour d'une image en plein écran */
+.edge { position: absolute; inset: 0; pointer-events: none; }
+.arcade .edge { box-shadow: inset 0 0 0 12px var(--accent), inset 0 0 0 24px #0B0B14; }
+.bd .edge { box-shadow: inset 0 0 0 20px #111, inset 0 0 0 30px var(--light), inset 0 0 0 40px #111; }
+.magazine .edge { box-shadow: inset 0 -110px 0 #F5F1E8, inset 0 -122px 0 var(--deep); }
+.minimal .edge { box-shadow: inset 0 0 0 34px #fff; }
+.doux .edge { inset: 26px; border-radius: 80px; box-shadow: 0 0 0 120px var(--p1); }
+.papier .edge { box-shadow: inset 0 0 0 36px #FFFDF8, inset 0 0 30px 40px rgba(60,40,20,.25); }
+.sport .edge::before, .sport .edge::after { content: ""; position: absolute; left: -200px; width: 1500px; height: 110px; background: var(--bright); transform: rotate(-9deg); }
+.sport .edge::before { top: -60px; } .sport .edge::after { bottom: -60px; }
+.cinema .edge { box-shadow: inset 0 130px 0 #000, inset 0 -130px 0 #000; }
+
+/* --- Réglages choisis pour une vidéo : ils passent avant ceux du thème */
+.veil { position: absolute; inset: 0; background: rgba(0,0,0,.6); }
+#stage.custom .txt:not(.over) { text-shadow: none; }
+#stage.custom .txt:not(.over) .sub { color: inherit; opacity: .95; }
+#stage.custom .cta, #stage.custom .logo.letter { background: var(--accent); color: var(--onaccent); }
+#stage.bd.custom .txt:not(.panel), #stage.bd.custom .name { color: #fff; }
+#stage.custom .end { z-index: 1; }
+#stage.two .blob { background: var(--extra); opacity: .22; }
+#stage.two.arcade .px, #stage.two.magazine .band, #stage.two.minimal .disc, #stage.two.sport .stripe:nth-child(even) { background: var(--extra); }
+#stage.f-inter .txt, #stage.f-inter .name, #stage.f-inter .cta, #stage.f-inter .letter { font-family: "Inter", Inter, sans-serif; font-weight: 700; letter-spacing: -.02em; font-variant-ligatures: normal; }
+#stage.f-jersey .txt, #stage.f-jersey .name, #stage.f-jersey .cta, #stage.f-jersey .letter { font-family: "Jersey 10", Inter, sans-serif; font-weight: 400; letter-spacing: .01em; font-variant-ligatures: none; }
+#stage.f-bangers .txt, #stage.f-bangers .name, #stage.f-bangers .cta, #stage.f-bangers .letter { font-family: "Bangers", Inter, sans-serif; font-weight: 400; letter-spacing: .025em; font-variant-ligatures: normal; }
+#stage.f-playfair .txt, #stage.f-playfair .name, #stage.f-playfair .cta, #stage.f-playfair .letter { font-family: "Playfair Display", Inter, sans-serif; font-weight: 800; letter-spacing: -.025em; font-variant-ligatures: normal; }
+#stage.f-outfit .txt, #stage.f-outfit .name, #stage.f-outfit .cta, #stage.f-outfit .letter { font-family: "Outfit", Inter, sans-serif; font-weight: 700; letter-spacing: -.03em; font-variant-ligatures: normal; }
+#stage.f-nunito .txt, #stage.f-nunito .name, #stage.f-nunito .cta, #stage.f-nunito .letter { font-family: "Nunito", Inter, sans-serif; font-weight: 800; letter-spacing: -.02em; font-variant-ligatures: normal; }
+#stage.f-fredoka .txt, #stage.f-fredoka .name, #stage.f-fredoka .cta, #stage.f-fredoka .letter { font-family: "Fredoka", Inter, sans-serif; font-weight: 600; letter-spacing: -.01em; font-variant-ligatures: normal; }
+#stage.f-anton .txt, #stage.f-anton .name, #stage.f-anton .cta, #stage.f-anton .letter { font-family: "Anton", Inter, sans-serif; font-weight: 400; letter-spacing: .005em; font-variant-ligatures: normal; }
+#stage.f-bebas .txt, #stage.f-bebas .name, #stage.f-bebas .cta, #stage.f-bebas .letter { font-family: "Bebas Neue", Inter, sans-serif; font-weight: 400; letter-spacing: .055em; font-variant-ligatures: normal; }
+#stage.f-jersey .sub, #stage.f-bangers .sub, #stage.f-playfair .sub, #stage.f-anton .sub, #stage.f-bebas .sub, #stage.f-inter .sub { font-family: Inter, sans-serif; letter-spacing: 0; }
+#stage.fr-telephone .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 12px solid #0B0D0D; border-radius: 62px; box-shadow: 0 40px 90px rgba(0,0,0,.38); }
+#stage.fr-fin .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 0; border-radius: 44px; box-shadow: 0 0 0 3px #E3E7E8, 0 40px 80px rgba(16,19,20,.2); }
+#stage.fr-rond .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 16px solid rgba(255,255,255,.8); border-radius: 76px; background-clip: padding-box; box-shadow: 0 30px 50px rgba(0,0,0,.25); }
+#stage.fr-pixels .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 0; border-radius: 0; box-shadow: 0 -14px 0 var(--accent), 0 14px 0 var(--accent), -14px 0 0 var(--accent), 14px 0 0 var(--accent), 30px 30px 0 rgba(0,0,0,.5); }
+#stage.fr-encre .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 12px solid #111; border-radius: 10px; box-shadow: 24px 24px 0 #111; }
+#stage.fr-decale .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 0; border-radius: 0; box-shadow: 26px 26px 0 var(--accent); }
+#stage.fr-photo .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 22px solid #FFFDF8; border-bottom-width: 64px; border-radius: 4px; overflow: visible; box-shadow: 0 22px 34px rgba(30,20,10,.35); }
+#stage.fr-dore .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 4px solid var(--accent); border-radius: 0; box-shadow: none; }
+#stage.fr-aucun .card { background-clip: border-box; clip-path: none; overflow: hidden; border: 0; border-radius: 0; box-shadow: none; }
