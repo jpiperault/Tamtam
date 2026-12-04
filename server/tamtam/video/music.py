@@ -78,7 +78,7 @@ def convert(src: Path, dst: Path) -> float:
 def choice(track: dict, volume: int = VOLUME, start: float = 0) -> dict:
     """Choix enregistré avec la vidéo. La licence est recopiée : la preuve reste si le morceau est supprimé."""
     return {**{k: track[k] for k in ("id", "title", "author", "license", "source_url")}, "volume": volume,
-            "start": round(max(0.0, min(start, track["duration_s"] - 1)), 1)}
+            "start": round(max(0.0, min(start, track["duration_s"] - 1)), 1), "bpm": track.get("bpm")}
 
 
 def credit(m: dict | None) -> str:
@@ -106,3 +106,31 @@ def volume_filter(volume: float, loud: list[tuple[float, float]]) -> str:
         return f"volume={volume:.3f}"
     parts = "+".join(f"clip(min((t-{a:.3f})/{RAMP}+1,({b:.3f}-t)/{RAMP}+1),0,1)" for a, b in merged)
     return f"volume='{volume:.3f}*(1-{1 - DUCK:.2f}*min(1,{parts}))':eval=frame"
+
+
+MIN_BEAT = 0.45          # en dessous, un temps sur deux : des changements trop rapprochés fatiguent
+
+
+def on_beat(durations: list[float], bpm: float, start: float, lo: float = 1, hi: float = 12) -> list[float]:
+    """Durées des scènes ajustées pour que chaque changement de scène et la fin tombent sur un temps du morceau.
+
+    `start` : instant du morceau où commence la vidéo. Chaque fin de scène va au temps le plus proche (au plus un
+    demi-temps d'écart), sans qu'une scène dure moins de `lo` ou plus de `hi` secondes.
+    """
+    if not bpm or bpm <= 0 or not durations:
+        return durations
+    p = 60 / bpm
+    while p < MIN_BEAT:
+        p *= 2
+    phase = (-start) % p                 # premier temps, en secondes depuis le début de la vidéo
+    out, at, prev = [], 0.0, 0.0
+    for d in durations:
+        at += d
+        b = phase + round((at - phase) / p) * p
+        while b - prev < lo:
+            b += p
+        while b - prev > hi and b - p - prev >= lo:
+            b -= p
+        out.append(round(b - prev, 3))
+        prev, at = b, b                  # la suite part de la fin réelle : les écarts ne s'additionnent pas
+    return out

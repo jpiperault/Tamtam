@@ -1,14 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Dialog, Icon } from "../ui.jsx";
+import { api } from "../api.js";
+import { Dialog, Icon, useRun } from "../ui.jsx";
 
 // Apparence d'une vidéo : aperçu dessiné par le moteur vidéo dans un cadre, sans attendre la fabrication.
 
-export const EMPTY = { theme: "", color: "", color2: "", font: "", background: "", bg_media: null, frame: "", anim: "", transition: "", pace: "" };
+export const EMPTY = { theme: "", color: "", color2: "", font: "", background: "", bg_media: null, frame: "", anim: "", transition: "", pace: "",
+  format: "", badge: "", beat: false };
 const FIELDS = [["font", "Police"], ["background", "Fond"], ["frame", "Cadre des médias"], ["anim", "Arrivée du texte"], ["transition", "Transition"], ["pace", "Rythme"]];
+// Réglages qui ne dépendent pas du thème : gardés quand on change de thème.
+const OWN = ["format", "badge", "beat"];
+const keep = (look) => Object.fromEntries(OWN.map((k) => [k, look[k] ?? EMPTY[k]]));
+export const SIZES = { "": [1080, 1920], carre: [1080, 1080], paysage: [1920, 1080] };
+const FONT_LICENSES = { libre: "Licence libre (OFL, Apache…)", paid: "Licence achetée, usage en vidéo compris", own: "Ma création, ou accord de l'auteur" };
 const NEEDS = ["telephone", "zoom", "plein", "duo", "defile", "mosaique", "avant_apres", "pointe"];
 const PAIRS = ["duo", "avant_apres", "mosaique"];
-const W = 1080;
-const H = 1920;
 const num = (x, d) => { const n = Number(x); return Number.isFinite(n) ? n : d; };
 
 // Ce que le moteur attend (comme build_spec dans server/tamtam/video/render.py), avec une image à la place de chaque extrait.
@@ -38,9 +43,10 @@ export function previewSpec({ v, scenario, look, project, lib }) {
     if (NEEDS.includes(s.type) && !x.m1) x.type = "texte";
     return x;
   });
-  const { theme, color, bg_media: bg, ...rest } = { ...EMPTY, ...look };
+  const { theme, color, bg_media: bg, beat, ...rest } = { ...EMPTY, ...look };
+  const font = rest.font === "perso" && project.font_token ? `/api/v1/projects/${project.id}/font?v=${project.font_token}` : "";
   return { name: project.name, color: color || project.color, style: theme || scenario.style, fps: 30, tail: 0.35,
-    logo: url(v.logo_id) || "", scenes, look: { ...rest, bg: rest.background === "image" ? url(bg) || "" : "" } };
+    logo: url(v.logo_id) || "", scenes, look: { ...rest, bg: rest.background === "image" ? url(bg) || "" : "", font_url: font } };
 }
 
 export function ScenePreview({ spec, height = 250, label }) {
@@ -50,6 +56,7 @@ export function ScenePreview({ spec, height = 250, label }) {
   const [drawn, setDrawn] = useState("");
   const job = useRef({ busy: false, next: null });
   const text = JSON.stringify(spec);
+  const [W, H] = SIZES[spec.look?.format || ""] || SIZES[""];
   const scale = height / H;
   const n = spec.scenes.length;
   useEffect(() => {
@@ -62,9 +69,10 @@ export function ScenePreview({ spec, height = 250, label }) {
         const now = job.current.next;
         job.current.next = null;
         try {
+          const win = frame.current.contentWindow;
           // eslint-disable-next-line no-await-in-loop
-          await frame.current.contentWindow.sheet(JSON.parse(now));
-          setError(false);
+          await win.sheet(JSON.parse(now));
+          setError(win.problems?.()[0] || false);
         } catch { setError(true); }
         setDrawn(now);
       }
@@ -78,7 +86,7 @@ export function ScenePreview({ spec, height = 250, label }) {
         <iframe ref={frame} title={label || "Aperçu des scènes"} src="/scene/index.html" loading="lazy" tabIndex={-1} scrolling="no"
           onLoad={() => setReady(true)} style={{ width: n * W, height: H, transform: `scale(${scale})` }} />
       </div>
-      {error && <span className="small muted">Aperçu impossible : un média a peut-être été supprimé.</span>}
+      {error && <span className="small muted look-error">{error === true ? "Aperçu impossible : un média a peut-être été supprimé." : `Attention : ${error}.`}</span>}
     </div>
   );
 }
@@ -89,7 +97,7 @@ const pick = (list) => list[Math.floor(Math.random() * list.length)];
 export function surprise(look, style, { pairs }) {
   const current = look.theme || style;
   const theme = pick(Object.keys(pairs).filter((t) => t !== current));
-  const out = { ...EMPTY, color: look.color, color2: look.color2, theme, pace: pick(["", "", "calme", "rapide"]) };
+  const out = { ...EMPTY, ...keep(look), color: look.color, color2: look.color2, theme, pace: pick(["", "", "calme", "rapide"]) };
   if (look.background === "image") Object.assign(out, { background: "image", bg_media: look.bg_media });
   Object.keys(pairs[theme]).sort(() => Math.random() - 0.5).slice(0, 1 + Math.floor(Math.random() * 2))
     .forEach((k) => { out[k] = pick(pairs[theme][k]); });
@@ -97,7 +105,7 @@ export function surprise(look, style, { pairs }) {
 }
 
 // Thème tel qu'il est montré dans la comparaison : avec son décor, vos couleurs et votre rythme.
-const plain = (look, theme) => ({ ...EMPTY, theme, color: look.color, color2: look.color2, pace: look.pace });
+const plain = (look, theme) => ({ ...EMPTY, ...keep(look), theme, color: look.color, color2: look.color2, pace: look.pace });
 
 function Compare({ make, look, catalog, onPick, onClose }) {
   return (
@@ -130,39 +138,101 @@ function Color({ label, value, fallback, onChange, hint }) {
   );
 }
 
-export function LookEditor({ v, scenario, look, project, lib, catalog, onChange }) {
+// Police du projet : envoi (avec la licence) ou suppression. Elle sert à toutes les vidéos du projet.
+function FontBox({ project, onProject }) {
+  const run = useRun();
+  const [license, setLicense] = useState("");
+  const [rights, setRights] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const file = useRef();
+  const send = async (f) => {
+    setBusy(true);
+    const r = await run(() => api.upload(`/projects/${project.id}/font`, f, { license, rights: String(rights) }), "Police enregistrée");
+    setBusy(false);
+    if (r) { onProject(r); setRights(false); }
+  };
+  const remove = async () => {
+    if (!window.confirm("Supprimer la police du projet ? Les vidéos qui l'utilisent reprendront une police du thème quand vous les modifierez.")) return;
+    const r = await run(() => api.del(`/projects/${project.id}/font`), "Police supprimée");
+    if (r) onProject(r);
+  };
+  return (
+    <details className="look-font">
+      <summary className="small"><b>{project.font_token ? `Ma police : ${project.font_name}` : "Envoyer ma police"}</b></summary>
+      <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+        <span className="small muted">Fichier TTF, OTF, WOFF ou WOFF2, 4 Mo au plus. Vérifiez que sa licence permet de l'utiliser dans des vidéos publiées : beaucoup de polices gratuites ne l'autorisent que pour un usage personnel. Elle sert à toutes les vidéos de ce projet.</span>
+        <div className="vid-fields">
+          <label className="field">Licence<select className="select look-font-license" value={license} onChange={(e) => setLicense(e.target.value)}>
+            <option value="" disabled>À choisir</option>
+            {Object.entries(FONT_LICENSES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        </div>
+        <label className="check small"><input type="checkbox" className="look-font-rights" checked={rights} onChange={(e) => setRights(e.target.checked)} />
+          <span>Sa licence me permet de l'utiliser dans des vidéos publiées sur les réseaux.</span></label>
+        <div className="row" style={{ gap: 8 }}>
+          <button type="button" className="btn small look-font-send" disabled={busy || !license || !rights} onClick={() => file.current.click()}><Icon name="upload" size={14} />{busy ? "Contrôle…" : project.font_token ? "Remplacer la police" : "Choisir le fichier"}</button>
+          {project.font_token && <button type="button" className="btn small ghost look-font-remove" onClick={remove}>Supprimer</button>}
+        </div>
+        <input ref={file} type="file" hidden accept=".ttf,.otf,.woff,.woff2,font/*" onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) send(f); }} />
+      </div>
+    </details>
+  );
+}
+
+export function LookEditor({ v, scenario, look, project, lib, catalog, onChange, onProject }) {
+  const run = useRun();
   const [compare, setCompare] = useState(false);
   const cur = { ...EMPTY, ...look };
   const make = (l) => previewSpec({ v, scenario, look: l, project, lib });
   const spec = useMemo(() => make(cur), [v, scenario, look, project, lib]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (p) => onChange({ ...cur, ...p });
   const images = lib.filter((m) => m.kind === "image");
+  const options = (k) => ({ ...catalog.options[k], ...(k === "font" && (project.font_token || cur.font === "perso") ? { perso: project.font_token ? `Ma police (${project.font_name})` : "Ma police (supprimée)" } : {}) });
+  const saveMine = async () => {
+    const r = await run(() => api.put(`/projects/${project.id}/my-look`, cur), "Enregistré comme « Mon thème » du projet");
+    if (r) onProject(r);
+  };
+  const bpm = v.music?.bpm;
   return (
     <div className="stack look-editor" style={{ gap: 10 }}>
       <ScenePreview spec={spec} />
       <div className="row" style={{ gap: 8 }}>
         <button type="button" className="btn small look-compare" onClick={() => setCompare(true)}><Icon name="image" size={14} />Comparer les thèmes</button>
         <button type="button" className="btn small look-surprise" onClick={() => onChange(surprise(cur, scenario.style, catalog))}><Icon name="sparkle" size={14} />Surprends-moi</button>
-        <button type="button" className="btn small ghost look-reset" onClick={() => onChange({ ...EMPTY, theme: cur.theme })}>Réglages du thème</button>
+        <button type="button" className="btn small ghost look-reset" onClick={() => onChange({ ...EMPTY, ...keep(cur), theme: cur.theme })}>Réglages du thème</button>
+        <button type="button" className="btn small look-save-mine" onClick={saveMine}><Icon name="check" size={14} />Enregistrer comme « Mon thème »</button>
       </div>
       <div className="vid-fields">
         <label className="field">Thème
-          <select className="select look-theme" value={cur.theme || scenario.style} onChange={(e) => set({ theme: e.target.value })}>
+          <select className="select look-theme" value={cur.theme || scenario.style} onChange={(e) => (e.target.value === "__mine" ? onChange({ ...EMPTY, ...project.my_look }) : set({ theme: e.target.value }))}>
+            {project.my_look && <option value="__mine">Mon thème (réglages enregistrés)</option>}
             {Object.entries(catalog.themes).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label className="field">Format
+          <select className="select look-format" value={cur.format} onChange={(e) => set({ format: e.target.value })}>
+            <option value="">Vertical (TikTok, Reels, Shorts)</option>
+            {Object.entries(catalog.options.format || {}).map(([o, l]) => <option key={o} value={o}>{l}</option>)}</select></label>
         {FIELDS.map(([k, label]) => (
           <label key={k} className="field">{label}
             <select className={`select look-${k}`} value={cur[k]} onChange={(e) => set({ [k]: e.target.value, ...(k === "background" ? { bg_media: e.target.value === "image" ? images[0]?.id ?? null : null } : {}) })}>
               <option value="">{k === "pace" ? "Normal" : "Selon le thème"}</option>
-              {Object.entries(catalog.options[k]).filter(([o]) => o !== "image" || images.length || cur.background === "image").map(([o, l]) => <option key={o} value={o}>{l}</option>)}</select></label>
+              {Object.entries(options(k)).filter(([o]) => o !== "image" || images.length || cur.background === "image").map(([o, l]) => <option key={o} value={o}>{l}</option>)}</select></label>
         ))}
         {cur.background === "image" && <label className="field">Image de fond
           <select className="select look-bg" value={cur.bg_media ?? ""} onChange={(e) => set({ bg_media: Number(e.target.value) })}>
             {!images.some((m) => m.id === cur.bg_media) && <option value="" disabled>À choisir</option>}
             {images.map((m) => <option key={m.id} value={m.id}>{m.filename || `Image ${m.id}`}</option>)}</select></label>}
+        <label className="field">Logo pendant la vidéo
+          <select className="select look-badge" value={cur.badge} disabled={!v.logo_id && !cur.badge} onChange={(e) => set({ badge: e.target.value })}>
+            <option value="">Seulement à la fin</option>
+            {Object.entries(catalog.options.badge || {}).map(([o, l]) => <option key={o} value={o}>{l}</option>)}</select></label>
         <Color label="Couleur principale" value={cur.color} fallback={project.color} hint="Celle du projet" onChange={(color) => set({ color })} />
         <Color label="Seconde couleur" value={cur.color2} fallback="#888888" hint="Selon le thème" onChange={(color2) => set({ color2 })} />
       </div>
-      <span className="small muted">Chaque scène est montrée vers sa fin, sans ses mouvements. L'aperçu peut légèrement différer de la vidéo. Tamtam ajuste les couleurs si besoin, pour que les textes restent lisibles.</span>
+      <label className="check small"><input type="checkbox" className="look-beat" checked={cur.beat} disabled={!bpm && !cur.beat} onChange={(e) => set({ beat: e.target.checked })} />
+        <span>Changer de scène sur les temps de la musique{bpm ? ` (${Math.round(bpm)} battements par minute)` : " : possible seulement avec un morceau composé par Claude dans Tamtam (version 1.18 ou plus récente)"}</span></label>
+      {!v.logo_id && <span className="small muted">Pour afficher le logo pendant la vidéo, choisissez un logo en créant la vidéo.</span>}
+      {cur.beat && bpm && <span className="small muted">Chaque scène dure jusqu'au temps le plus proche : la durée totale peut changer de quelques dixièmes de seconde.</span>}
+      <FontBox project={project} onProject={onProject} />
+      <span className="small muted">Chaque scène est montrée vers sa fin, sans ses mouvements. L'aperçu peut légèrement différer de la vidéo. Tamtam ajuste les couleurs si besoin, pour que les textes restent lisibles. « Mon thème » garde tous ces réglages pour les prochaines vidéos du projet.</span>
       {compare && <Compare make={make} look={cur} catalog={catalog} onClose={() => setCompare(false)}
         onPick={(theme) => { onChange(plain(cur, theme)); setCompare(false); }} />}
     </div>

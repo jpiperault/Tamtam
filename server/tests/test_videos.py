@@ -1195,3 +1195,201 @@ def test_claude_proofs(client, project, files, monkeypatch):  # noqa: F811
         assert ok(client.put(f"/api/v1/videos/{v['id']}", json=sc2))["scenario"]["scenes"][1]["stars"] == 5
     finally:
         ok(client.put("/api/v1/admin/ai", json={**settings, "api_key": ""}))
+
+
+# --- 1.18.0 : identité des vidéos (Mon thème, police, logo pendant la vidéo), formats, scènes sur les temps
+
+def test_on_beat():
+    p = 60 / 120
+    got = mu.on_beat([2.5, 3.1, 2.9, 2.2, 4], 120, 0.3)
+    ends = [sum(got[:i + 1]) for i in range(len(got))]
+    assert all(abs(((e + 0.3) / p) - round((e + 0.3) / p)) < 0.01 for e in ends)      # chaque fin tombe sur un temps
+    assert all(1 <= d <= 12 for d in got) and abs(sum(got) - 14.7) < p
+    assert mu.on_beat([2, 3], 0, 0) == [2, 3] and mu.on_beat([2, 3], None, 0) == [2, 3]
+    fast = mu.on_beat([1, 1, 1, 1], 170, 0)      # temps trop rapprochés : un sur deux, jamais moins d'une seconde
+    assert all(d >= 1 for d in fast)
+    assert all(d <= 12 for d in mu.on_beat([11.9, 11.9], 61, 0.4))
+
+
+def test_identity_look(tmp_path):
+    full = lk.Look(theme="bd", format="paysage", badge="droite", beat=True, font="perso")
+    assert (full.format, full.badge, full.beat, full.font) == ("paysage", "droite", True, "perso")
+    for bad in ({"format": "rond"}, {"badge": "milieu"}, {"font": "comic"}):
+        with pytest.raises(ValueError):
+            lk.Look(**bad)
+    assert lk.Look().model_dump()["format"] == "" and lk.Look().beat is False      # anciennes vidéos : verticales
+    s = Scenario(style="punch", scenes=[Scene(type="texte", text="a", duration=6)])
+    spec = render.build_spec({"name": "Jeu", "color": "#112233"}, s, {}, tmp_path, tmp_path,
+                             {**full.model_dump(), "font_file": "abc.woff2"})
+    assert spec["look"] == {"format": "paysage", "badge": "droite", "font": "perso", "font_url": "/pfont/abc.woff2"}
+    assert render.size_of(spec["look"]) == (1920, 1080) and render.size_of({}) == (1080, 1920)
+    assert render.size_of({"format": "carre"}) == (1080, 1080)
+
+
+@tools
+def test_fonts(tmp_path):
+    from tamtam.video import fonts
+    assert fonts.check(render.FONT_DIR / "Inter-Bold.ttf") == "Inter"
+    assert fonts.kind((render.FONT_DIR / "Inter-Bold.ttf").read_bytes()[:4]) == ".ttf"
+    assert fonts.kind(b"wOF2") == ".woff2" and fonts.kind(b"\x89PNG") is None
+    bad = tmp_path / "piege.ttf"
+    bad.write_bytes(b"\x00\x01\x00\x00" + b"\xff" * 5000)
+    with pytest.raises(fonts.FontError, match="lisible"):
+        fonts.check(bad)
+    ext = render.FONT_DIR / "themes" / "jersey-10-latin-ext-400-normal.woff2"      # sans les lettres courantes
+    with pytest.raises(fonts.FontError, match="ne contient pas"):
+        fonts.check(ext)
+
+
+@tools
+def test_formats_draw(tmp_path):
+    """Chaque scène, en carré et en paysage, avec un logo pendant la vidéo : aucun texte hors de l'image, le logo
+    au-dessus du contenu. En vertical, la police envoyée est utilisée."""
+    from playwright.sync_api import sync_playwright
+    Image.new("RGB", (600, 2400), "#3366cc").save(tmp_path / "long.png")
+    Image.new("RGB", (900, 600), "#cc6633").save(tmp_path / "large.png")
+    Image.new("RGB", (300, 300), "#22aa55").save(tmp_path / "logo.png")
+    fdir = tmp_path / "fonts"
+    fdir.mkdir()
+    shutil.copy(render.FONT_DIR / "themes" / "bangers-latin-400-normal.woff2", fdir / "perso.woff2")
+    m = {"m1": {**IMG, "width": 600, "height": 2400, "file": "long.png"}, "m2": {**IMG, "width": 900, "height": 600, "file": "large.png"}}
+    long = "Un texte assez long pour passer sur plusieurs lignes et tester la place disponible"
+    scenes = [Scene(type=t, text=long if t not in ("chiffre",) else "50 000", sub="Sous-texte", media=med, media2="m1",
+                    items=["Premier point", "Deuxième point"], layout=lay, duration=2)
+              for t, med, lays in (("accroche", "m2", 3), ("texte", "", 3), ("telephone", "m1", 3), ("zoom", "m2", 1), ("plein", "m2", 1),
+                                   ("duo", "m2", 1), ("defile", "m1", 1), ("mosaique", "m2", 1), ("avant_apres", "m2", 1), ("liste", "", 2),
+                                   ("compte", "m2", 1), ("pointe", "m2", 1), ("avis", "", 2), ("chiffre", "", 2), ("fin", "", 3))
+              for lay in range(lays)]
+    errors, outside, covered = [], [], []
+    with sync_playwright() as p:
+        b = p.chromium.launch(args=["--disable-dev-shm-usage"])
+        for fmt, (w, h) in (("carre", (1080, 1080)), ("paysage", (1920, 1080)), ("", (1080, 1920))):
+            page = b.new_page(viewport={"width": w, "height": h})
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            roots = {"scene": render.SCENE_DIR, "fonts": render.FONT_DIR, "media": tmp_path, "frames": tmp_path, "pfont": fdir}
+            page.route("**/*", lambda r: r.fulfill(path=str(f)) if (f := render.resolve(r.request.url, roots)) else r.abort())
+            page.goto("http://render.local/scene/index.html")
+            for theme in ("punch", "bd", "magazine", "cinema", "sport") if fmt else ("punch",):
+                s = Scenario.model_construct(title="", style=lk.BASE.get(theme, theme), scenes=scenes)
+                look = {"theme": theme, "format": fmt, "badge": "gauche"}
+                if not fmt:
+                    look.update(font="perso", font_file="perso.woff2")
+                spec = render.build_spec({"name": "Jeu", "color": "#6C3BD1", "logo_file": "logo.png"}, s, m, tmp_path, tmp_path, look)
+                page.evaluate("s => window.init(s)", spec)
+                assert page.evaluate("window.problems()") == []
+                t = 0
+                for i, x in enumerate(s.scenes):
+                    page.evaluate("t => window.seek(t)", t + x.duration * 0.9)
+                    t += x.duration
+                    boxes = page.evaluate("""i => {
+                      const root = document.querySelectorAll('.scene')[i], r = (e) => e.getBoundingClientRect();
+                      const texts = [...root.querySelectorAll('.txt, .name, .cta, .item, .big, .label, .who, .qtext, .tag')]
+                        .filter((e) => e.offsetParent && getComputedStyle(e).visibility !== 'hidden').map((e) => { const b = r(e); return [b.left, b.top, b.right, b.bottom, e.className]; });
+                      const badge = root.querySelector('.badge');
+                      const font = getComputedStyle(root.querySelector('.txt') || root).fontFamily;
+                      return { texts, badge: badge ? [r(badge).bottom] : null, top: [...root.querySelectorAll('.txt.top')].map((e) => r(e).top), font };
+                    }""", i)
+                    for l, tp, r, btm, cls in boxes["texts"]:
+                        if l < -2 or tp < -2 or r > w + 2 or btm > h + 2:
+                            outside.append((fmt, theme, x.type, x.layout, cls, round(l), round(tp), round(r), round(btm)))
+                    if x.type == "fin":
+                        assert boxes["badge"] is None
+                    else:
+                        assert boxes["badge"], (fmt, x.type)
+                        covered += [(fmt, theme, x.type) for top in boxes["top"] if top < boxes["badge"][0]]
+                    if not fmt and x.type == "texte":
+                        assert "Perso" in boxes["font"], boxes["font"]
+            page.close()
+        b.close()
+    assert not errors, errors[:3]
+    assert not outside, outside[:5]
+    assert not covered, covered[:5]
+
+
+@tools
+def test_identity_api(client, project, files, monkeypatch):  # noqa: F811
+    pid, app = project["id"], client.app_ref
+    if runner.unavailable():
+        pytest.skip(runner.unavailable())
+    font = (render.FONT_DIR / "themes" / "anton-latin-400-normal.woff2").read_bytes()
+    url = f"/api/v1/projects/{pid}/font"
+
+    def send(data=font, **form):
+        return client.post(url, data={"license": "libre", "rights": "true", **form}, files={"file": ("ma.woff2", data)})
+
+    assert send(rights="false").status_code == 422 and send(license="x").status_code == 422
+    assert "pas une police" in send(png_bytes()).json()["detail"]
+    assert "lisible" in send(b"wOF2" + b"\x00" * 300).json()["detail"]
+    root = app.state.settings.data_dir + "/fonts"
+    p = ok(send())
+    assert p["font_name"] == "Anton" and p["font_license"] == "libre" and len(list(Path(root).glob("*"))) == 1
+    r = client.get(url)
+    assert r.status_code == 200 and r.content == font and r.headers["content-type"] == "font/woff2"
+    p = ok(send())      # remplacée : l'ancien fichier est supprimé
+    assert len(list(Path(root).glob("*"))) == 1
+
+    m = upload(client, pid, "jeu.mp4", (files / "jeu.mp4").read_bytes())
+    logo = upload(client, pid, "logo.png", png_bytes())
+    vurl = f"/api/v1/projects/{pid}/videos"
+    body = {"mode": "types", "media_ids": [m["id"]], "logo_id": logo["id"], "music": False}
+    assert client.post(vurl, json={**body, "theme": "mien"}).status_code == 422      # pas encore de Mon thème
+    v = ok(client.post(vurl, json=body), 201)["videos"][0]
+    one = f"/api/v1/videos/{v['id']}"
+    mine = {"theme": "cinema", "color": "#224466", "font": "perso", "format": "carre", "badge": "droite", "beat": True}
+    assert client.put(f"/api/v1/projects/{pid}/my-look", json={**mine, "format": "rond"}).status_code == 422
+    p = ok(client.put(f"/api/v1/projects/{pid}/my-look", json=mine))
+    assert {k: p["my_look"][k] for k in mine} == mine
+    vids = ok(client.post(vurl, json={**body, "theme": "mien", "remember": True}), 201)["videos"]
+    assert all({k: x["look"][k] for k in mine} == mine for x in vids)
+    assert all(x["scenario"]["style"] == "neon" for x in vids)      # style connu d'Android, le plus proche
+    assert next(x for x in ok(client.get("/api/v1/projects")) if x["id"] == pid)["video_theme"] == "mien"
+    assert client.patch(f"/api/v1/projects/{pid}", json={"video_theme": "x"}).status_code == 422
+    ok(client.put(f"{one}/look", json=mine))
+
+    # Le moteur reçoit la police ; le tempo du morceau cale les scènes.
+    seen = []
+
+    async def job(request, *_a):
+        seen.append(request)
+        raise runner.JobError("arrêt du test")
+
+    async def work():
+        await runner.render_one(app, await runner.claim(app.state.pool))
+
+    async def sql(q, *args):
+        async with app.state.pool.connection() as conn:
+            cur = await conn.execute(q, args)
+            row = await cur.fetchone() if cur.description else None
+            await conn.commit()
+            return row
+
+    token = "tempo"
+    mu.path_for(app.state.settings.data_dir, token).parent.mkdir(parents=True, exist_ok=True)
+    mu.path_for(app.state.settings.data_dir, token).write_bytes(b"son")
+    t = client.portal.call(sql, "INSERT INTO music(token, title, license, mood, duration_s, size, bpm) "
+                                "VALUES (%s,'Tempo','ai','retro',60,3,100) RETURNING id", token)
+    v = ok(client.put(f"{one}/music", json={"music_id": t["id"], "start": 1.3}))
+    assert v["music"]["bpm"] == 100
+    monkeypatch.setattr(runner, "run_job", job)
+    ok(client.post(f"{one}/render"), 202)
+    assert client.delete(url).status_code == 409      # police utilisée par une vidéo en file
+    client.portal.call(work)
+    req = seen[0]
+    assert req["look"]["font_file"].endswith(".woff2") and Path(req["look"]["font_dir"]).name == "fonts"
+    beat = 0.6
+    ends = [sum(x["duration"] for x in req["scenario"]["scenes"][:i + 1]) for i in range(len(req["scenario"]["scenes"]))]
+    assert all(abs((e + 1.3) / beat - round((e + 1.3) / beat)) < 0.01 for e in ends)
+    kept = next(x for x in ok(client.get(f"/api/v1/projects/{pid}/videos")) if x["id"] == v["id"])
+    assert kept["scenario"]["scenes"] != req["scenario"]["scenes"]      # le scénario enregistré reste tel quel
+
+    # Police supprimée : Mon thème reprend la police de son thème, la vidéo le signale à la fabrication.
+    p = ok(client.delete(url))
+    assert p["font_token"] is None and p["my_look"]["font"] == "" and not list(Path(root).glob("*"))
+    assert client.get(url).status_code == 404
+    assert "police" in client.post(f"{one}/render").json()["detail"]
+    cookies = dict(client.cookies)
+    client.cookies.clear()
+    assert client.get(url).status_code == 401 and client.post(url).status_code == 401
+    client.cookies.update(cookies)
+    p = ok(client.delete(f"/api/v1/projects/{pid}/my-look"))
+    assert p["my_look"] is None and p["video_theme"] == ""

@@ -1,5 +1,30 @@
 # Journal
 
+## 1.18.0 — 4 décembre 2026
+
+- **Mon thème** : enregistrez les réglages d'une vidéo (thème, couleurs, police, fond, cadre, format, logo…) et
+  réutilisez-les en un clic. Chaque projet a un **thème par défaut** pour les nouvelles vidéos (« Mon thème » compris).
+- **Votre police** : envoyez une police TTF, OTF, WOFF ou WOFF2 (4 Mo au plus) en indiquant sa licence. Tamtam vérifie
+  qu'elle se lit et qu'elle contient les lettres du français (accents, œ, €).
+- **Votre logo pendant la vidéo**, en haut à gauche ou à droite, sur toutes les scènes sauf l'écran de fin. Le
+  contenu descend pour lui laisser la place.
+- **Formats carré (1080 × 1080) et paysage (1920 × 1080)** en plus du vertical. En paysage, le texte est à gauche et
+  le média à droite.
+- **Changements de scène sur le tempo** : le tempo des morceaux composés par Claude est enregistré, et la fin de
+  chaque scène peut tomber sur un temps de la musique (case à cocher). Le scénario enregistré ne change pas.
+- Technique : migration 0021 (`music.bpm`, `music_drafts.bpm`, `projects.font_token`, `font_ext`, `font_name`,
+  `font_license`, `my_look`, `video_theme`), `video/fonts.py` (police lue par FreeType dans un processus limité en
+  mémoire et en temps), `look` gagne `format`, `badge` et `beat`. Ces réglages sont hors du scénario : l'appli
+  Android ne peut pas les effacer.
+
+Vérifié : 108 tests, 20 contrôles dans le navigateur (dont une vraie vidéo carrée de 15 s avec une police envoyée et
+le logo pendant la vidéo). Vidéos verticales inchangées : 924 photos des 33 scènes × 14 apparences identiques avant et
+après. Carré et paysage : aucun texte hors du cadre ni sous le logo, même très long ; contraste d'au moins 3 pour les
+8 208 textes mesurés (minimum 3,02), après avoir aminci ou déplacé les décors d'Arcade, Papier découpé, Sport et Néon
+dans ces formats. Mémoire hors cache sur une vidéo de 15 s (Punch) : 668 Mo en 1.17.0, 632 Mo en 1.18.0, 672 Mo avec
+police envoyée et logo, 551 Mo en carré, 638 Mo en paysage. **Pas encore vérifié** : vrai Claude, vraie appli
+Android, Hangar, Safari et Firefox, tempo avec un vrai morceau composé.
+
 ## 1.17.0 — 2 décembre 2026
 
 - **8 nouveaux types de scènes** : capture qui défile, mosaïque de 2 à 4 médias, avant/après avec un rideau, liste

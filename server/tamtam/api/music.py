@@ -21,7 +21,7 @@ router = APIRouter()
 _log = log.get("api.music")
 MAX_DRAFTS = 12          # propositions gardées par personne : les plus anciennes sont supprimées
 MAX_TRACKS = 200
-COLS = "id, title, author, license, source_url, mood, description, duration_s, size, created_by, created_at"
+COLS = "id, title, author, license, source_url, mood, description, duration_s, size, created_by, created_at, bpm"
 _converting = asyncio.Semaphore(1)       # une conversion à la fois : la publication des posts reste prioritaire
 
 
@@ -146,7 +146,7 @@ async def music_file(music_id: int, request: Request, user=Depends(current_user)
 
 # --- Morceaux composés par Claude
 
-DRAFT_COLS = "id, title, mood, description, duration_s, size, created_at"
+DRAFT_COLS = "id, title, mood, description, duration_s, size, created_at, bpm"
 _jobs: dict[int, dict] = {}              # par personne : {running, error, note, done}, perdu au redémarrage
 tasks: set[asyncio.Task] = set()         # annulées à l'arrêt de Tamtam (main.py)
 
@@ -181,9 +181,10 @@ async def _save_draft(app, user_id: int, score: dict) -> None:
             shutil.move(out, dst)
             async with app.state.pool.connection() as conn:
                 await conn.execute(
-                    "INSERT INTO music_drafts(token, title, mood, description, duration_s, size, created_by) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                    (token, score["title"], score["mood"], score["description"], duration, dst.stat().st_size, user_id))
+                    "INSERT INTO music_drafts(token, title, mood, description, duration_s, size, created_by, bpm) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (token, score["title"], score["mood"], score["description"], duration, dst.stat().st_size, user_id,
+                     score["bpm"]))
                 await conn.commit()
             saved = True
         finally:
@@ -312,8 +313,9 @@ async def keep_draft(draft_id: int, body: KeepIn, user=Depends(current_user), co
     if n["n"] >= MAX_TRACKS:
         raise HTTPException(422, f"{MAX_TRACKS} morceaux au plus")
     t = await fetchone(conn, "INSERT INTO music(token, title, license, mood, description, duration_s, size, "
-                             f"created_by) VALUES (%s,%s,'ai',%s,%s,%s,%s,%s) RETURNING {COLS}",
-                       (d["token"], title, d["mood"], d["description"], d["duration_s"], d["size"], user["id"]))
+                             f"created_by, bpm) VALUES (%s,%s,'ai',%s,%s,%s,%s,%s,%s) RETURNING {COLS}",
+                       (d["token"], title, d["mood"], d["description"], d["duration_s"], d["size"], user["id"],
+                        d["bpm"]))
     await conn.execute("DELETE FROM music_drafts WHERE id=%s", (draft_id,))
     await conn.commit()
     return _out(t, user)

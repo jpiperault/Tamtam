@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .. import attach, log, media as media_mod
-from . import clips, music as music_mod
+from . import clips, fonts, music as music_mod
 
 _log = log.get("video")
 TICK_S = 3
@@ -143,7 +143,8 @@ async def render_one(app, v: dict) -> None:
     info, error = None, ""
     try:
         async with pool.connection() as conn:
-            cur = await conn.execute("SELECT p.name, p.color, m.token, m.ext FROM projects p LEFT JOIN media m "
+            cur = await conn.execute("SELECT p.name, p.color, p.font_token, p.font_ext, m.token, m.ext FROM projects p "
+                                     "LEFT JOIN media m "
                                      "ON m.id=%s AND m.project_id=p.id WHERE p.id=%s", (v["logo_id"], v["project_id"]))
             p = await cur.fetchone()
             cur = await conn.execute("SELECT id, token, ext, ai_music FROM media WHERE project_id=%s AND id = ANY(%s)",
@@ -151,15 +152,25 @@ async def render_one(app, v: dict) -> None:
             rows = await cur.fetchall()
             files = {r["id"]: r["token"] + r["ext"] for r in rows}
             ai_music = has_ai_music(v, {r["id"] for r in rows if r["ai_music"]})
-            music = v["music"]
+            music, scenario = v["music"], v["scenario"]
             if music:
-                cur = await conn.execute("SELECT token FROM music WHERE id=%s", (music["id"],))
+                cur = await conn.execute("SELECT token, bpm FROM music WHERE id=%s", (music["id"],))
                 track = await cur.fetchone()
                 path = music_mod.path_for(data_dir, track["token"]) if track else None
                 if not path or not path.is_file():
                     raise JobError("le morceau choisi n'existe plus : choisissez-en un autre, ou aucun")
+                look0 = v["look"] or {}
+                if look0.get("beat") and track["bpm"]:      # changements de scène sur les temps du morceau
+                    scenario = {**scenario, "scenes": [
+                        {**sc, "duration": d} for sc, d in zip(scenario["scenes"], music_mod.on_beat(
+                            [sc["duration"] for sc in scenario["scenes"]], track["bpm"], music["start"]))]}
                 music = {"path": str(path), "volume": music["volume"], "start": music["start"]}
             look = dict(v["look"] or {})
+            if look.get("font") == fonts.OWN:
+                path = fonts.path_for(data_dir, p["font_token"], p["font_ext"]) if p and p["font_token"] else None
+                if not path or not path.is_file():
+                    raise JobError("la police du projet n'existe plus : envoyez-la à nouveau (page Projets) ou choisissez-en une autre")
+                look.update(font_dir=str(path.parent), font_file=path.name)
             if look.get("background") == "image":
                 cur = await conn.execute("SELECT token, ext FROM media WHERE id=%s AND project_id=%s AND kind='image'",
                                          (look.get("bg_media"), v["project_id"]))
@@ -179,7 +190,7 @@ async def render_one(app, v: dict) -> None:
                 await conn.commit()
 
         async with heavy:
-            await run_job({"project": project, "scenario": v["scenario"], "media": media,
+            await run_job({"project": project, "scenario": scenario, "media": media,
                            "folder": str(media_mod.media_dir(data_dir)), "out": str(out),
                            "music": music, "look": look}, work, progress)
         info = await asyncio.to_thread(media_mod.store, out, data_dir)

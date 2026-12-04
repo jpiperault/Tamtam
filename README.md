@@ -28,9 +28,11 @@ réseau ramène des visites.
 - **Plusieurs posts en parallèle** : brouillons enregistrés automatiquement, textes de Claude et vidéos en
   arrière-plan, page « En préparation ».
 - **Un post par langue** : versions liées, traduites par Claude, avec leurs propres comptes, heures et médias.
-- **Vidéos promo** verticales fabriquées à partir de captures et de vidéos du jeu ou de l'appli : 3 scénarios écrits
-  par Claude (ou types), modifiables scène par scène (15 types de scènes, dont liste, mosaïque, avant/après, défilement, avis et chiffres saisis par vous), 11 thèmes personnalisables avec aperçu immédiat, avec une musique choisie dans votre bibliothèque (vos
-  morceaux, ou des morceaux composés par Claude).
+- **Vidéos promo** verticales, carrées ou en paysage, fabriquées à partir de captures et de vidéos du jeu ou de
+  l'appli : 3 scénarios écrits par Claude (ou types), modifiables scène par scène (15 types de scènes, dont liste,
+  mosaïque, avant/après, défilement, avis et chiffres saisis par vous), 11 thèmes personnalisables avec aperçu
+  immédiat, « Mon thème » et thème par défaut du projet, votre police et votre logo, avec une musique choisie dans
+  votre bibliothèque (vos morceaux, ou des morceaux composés par Claude) et des changements de scène sur le tempo.
 - **Calendrier** de la semaine, **médiathèque**, **utilisateurs** (administrateurs et membres).
 - **Mode simulation** pour tout essayer sans application développeur.
 

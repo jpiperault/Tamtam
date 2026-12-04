@@ -37,7 +37,11 @@ OPTIONS = {
                    "oblique": "Oblique", "cote": "Par le côté", "cercle": "Cercle", "papier": "Feuille posée",
                    "diagonale": "Diagonale", "noir": "Depuis le noir"},
     "pace": {"calme": "Calme", "rapide": "Rapide"},
+    # Étape 3
+    "format": {"carre": "Carré (1080 × 1080)", "paysage": "Paysage (1920 × 1080)"},
+    "badge": {"gauche": "En haut à gauche", "droite": "En haut à droite"},
 }
+OWN_FONT = "perso"       # police envoyée dans le projet (page Projets)
 # « Surprends-moi » : réglages qui vont bien avec chaque thème.
 PAIRS = {
     "bd": {"font": ["bangers", "anton", "fredoka"], "anim": ["pop", "pose"], "transition": ["oblique", "diagonale"], "frame": ["encre", "decale"]},
@@ -66,10 +70,16 @@ class Look(BaseModel):
     anim: str = ""
     transition: str = ""
     pace: str = ""                                   # vide : normal
+    # Étape 3 : valeurs par défaut = vidéo d'avant (verticale, sans logo, scènes à leur durée).
+    format: str = ""                                 # vide : vertical 1080 × 1920
+    badge: str = ""                                  # logo affiché pendant la vidéo ; vide : seulement à la fin
+    beat: bool = False                               # changements de scène calés sur le tempo de la musique
 
-    @field_validator("theme", "font", "background", "frame", "anim", "transition", "pace")
+    @field_validator("theme", "font", "background", "frame", "anim", "transition", "pace", "format", "badge")
     @classmethod
     def known(cls, v: str, info) -> str:
+        if info.field_name == "font" and v == OWN_FONT:
+            return v
         if v and v not in (THEMES if info.field_name == "theme" else OPTIONS[info.field_name]):
             raise ValueError("réglage inconnu")
         return v

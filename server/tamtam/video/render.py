@@ -14,6 +14,11 @@ from .scenario import TAIL, Scenario, total
 SCENE_DIR = Path(__file__).parent / "scene"
 FONT_DIR = Path(__file__).parents[1] / "fonts"
 W, H = 1080, 1920
+SIZES = {"": (1080, 1920), "carre": (1080, 1080), "paysage": (1920, 1080)}
+
+
+def size_of(look: dict | None) -> tuple[int, int]:
+    return SIZES.get((look or {}).get("format") or "", (W, H))
 
 
 class RenderError(Exception):
@@ -50,9 +55,12 @@ def build_spec(project: dict, scenario: Scenario, media: dict[str, dict], folder
                 d[slot].update(frames=n, base=f"/frames/{i}-{slot}/")
         scenes.append(d)
     logo = project.get("logo_file")
-    chosen = {k: look[k] for k in ("color2", "font", "background", "frame", "anim", "transition", "pace") if look.get(k)}
+    chosen = {k: look[k] for k in ("color2", "font", "background", "frame", "anim", "transition", "pace", "format", "badge")
+              if look.get(k)}
     if look.get("bg_file"):
         chosen["bg"] = f"/media/{look['bg_file']}"
+    if look.get("font") == "perso":
+        chosen["font_url"] = f"/pfont/{look['font_file']}" if look.get("font_file") else ""
     return {"name": project["name"], "color": look.get("color") or project["color"],
             "style": look.get("theme") or scenario.style, "look": chosen, "fps": FPS, "tail": TAIL,
             "logo": f"/media/{logo}" if logo else "", "scenes": scenes}
@@ -106,6 +114,9 @@ async def render(project: dict, scenario: Scenario, media: dict[str, dict], fold
         frames.mkdir()
         spec = await asyncio.to_thread(build_spec, project, scenario, media, folder, frames, look)
         roots = {"scene": SCENE_DIR, "fonts": FONT_DIR, "media": folder, "frames": frames}
+        if look and look.get("font_dir"):
+            roots["pfont"] = Path(look["font_dir"])
+        width, height = size_of(look)
         errors: list[str] = []
 
         async def serve(route):
@@ -120,11 +131,13 @@ async def render(project: dict, scenario: Scenario, media: dict[str, dict], fold
                 async with async_playwright() as p:
                     browser = await p.chromium.launch(args=["--disable-dev-shm-usage"])
                     try:
-                        page = await browser.new_page(viewport={"width": W, "height": H}, device_scale_factor=1)
+                        page = await browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
                         page.on("pageerror", lambda e: errors.append(str(e)))
                         await page.route("**/*", serve)
                         await page.goto("http://render.local/scene/index.html")
                         await page.evaluate("s => window.init(s)", spec)
+                        if problem := await page.evaluate("window.problems()"):
+                            raise RenderError(problem[0])
                         proc = await asyncio.create_subprocess_exec(
                             *ffmpeg_cmd(scenario, media, folder, tmp_out, music), stdin=asyncio.subprocess.PIPE,
                             stdout=asyncio.subprocess.DEVNULL, stderr=log)

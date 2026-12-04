@@ -16,7 +16,7 @@ from ..video.look import Look
 from ..video.scenario import Scenario, ScenarioError
 from .ai import _settings, _used_today
 from .common import current_user, fetchall, fetchone, get_conn, project_or_404
-from .projects import MEDIA_COLS, media_out
+from .projects import MEDIA_COLS, MINE, check_look, media_out
 
 router = APIRouter()
 _log = log.get("api.videos")
@@ -86,7 +86,8 @@ class ScenariosIn(BaseModel):
     cta: str = Field(default="Téléchargez l'appli", max_length=60)
     duration: int = Field(default=15, ge=8, le=45)
     instructions: str = Field(default="", max_length=2000)
-    theme: str = ""         # vide : trois thèmes différents
+    theme: str = ""         # vide : trois thèmes différents ; « mien » : Mon thème du projet
+    remember: bool = False  # garder ce choix de thème pour les prochaines vidéos du projet
     music: bool = True      # choisir une musique dans la bibliothèque pour chaque scénario
 
 
@@ -108,8 +109,16 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
     if reason := runner.unavailable():
         raise HTTPException(409, reason)
     project = await project_or_404(conn, project_id)
-    if body.theme and body.theme not in look_mod.THEMES:
+    if body.theme and body.theme not in (MINE, *look_mod.THEMES):
         raise HTTPException(422, "thème inconnu")
+    mine = None
+    if body.theme == MINE:
+        if not project["my_look"]:
+            raise HTTPException(422, "ce projet n'a pas encore de « Mon thème » : enregistrez-le depuis l'apparence d'une vidéo")
+        mine = Look(**project["my_look"]).model_dump()
+        await check_look(conn, project_id, mine)
+    if body.remember and body.theme != project["video_theme"]:
+        await conn.execute("UPDATE projects SET video_theme=%s WHERE id=%s", (body.theme, project_id))
     recent = [r["theme"] for r in await fetchall(
         conn, "SELECT COALESCE(NULLIF(look->>'theme', ''), scenario->>'style') AS theme FROM videos "
               "WHERE project_id=%s ORDER BY id DESC LIMIT 30", (project_id,))]
@@ -136,7 +145,7 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
     tracks = {}
     if body.music:
         tracks = {f"t{t['id']}": t for t in await fetchall(
-            conn, "SELECT id, title, author, license, source_url, mood, description, duration_s FROM music "
+            conn, "SELECT id, title, author, license, source_url, mood, description, duration_s, bpm FROM music "
                   "ORDER BY created_at DESC, id DESC LIMIT %s", (MAX_SONGS,))}
     await conn.commit()      # pas de transaction ouverte pendant la lecture des vidéos et l'appel à Claude
     brief = {"name": project["name"], "description": project["description"], "cta": body.cta.strip(),
@@ -179,7 +188,7 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
         if body.mode == "claude":
             source, note = "simulation", "Mode simulation : scénarios types, Claude n'a pas été appelé."
     out, rejected = [], 0
-    themes = look_mod.vary([t for *_, t in scenarios], recent, body.theme)
+    themes = look_mod.vary([t for *_, t in scenarios], recent, (mine["theme"] or "punch") if mine else body.theme)
     for (x, song, _), theme in zip(scenarios, themes):
         x.style = look_mod.BASE.get(theme, theme)
         checked = []
@@ -195,7 +204,7 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
                                  f"music, look) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {COLS}",
                            (project_id, Jsonb(x.model_dump()), Jsonb(media), body.logo_id, source, Jsonb(notes),
                             user["id"], Jsonb(music_mod.choice(tracks[song])) if song in tracks else None,
-                            Jsonb(Look(theme=theme).model_dump())))
+                            Jsonb(mine or Look(theme=theme).model_dump())))
         out.append(video_out(v))
     await conn.commit()
     if not out:
@@ -225,13 +234,6 @@ async def update_video(video_id: int, body: Scenario, user=Depends(current_user)
     return out
 
 
-async def _check_background(conn, project_id: int, look: dict | None) -> None:
-    if look and look.get("background") == "image" and not await fetchone(
-            conn, "SELECT 1 FROM media WHERE id=%s AND project_id=%s AND kind='image' FOR KEY SHARE",
-            (look.get("bg_media"), project_id)):
-        raise HTTPException(422, "choisissez une image de la médiathèque pour le fond")
-
-
 @router.put("/videos/{video_id}/look")
 async def set_look(video_id: int, body: Look, user=Depends(current_user), conn=Depends(get_conn)):
     v = await _video(conn, video_id)
@@ -239,7 +241,7 @@ async def set_look(video_id: int, body: Look, user=Depends(current_user), conn=D
         raise HTTPException(409, "cette vidéo est en cours de fabrication")
     if body.background != "image":
         body.bg_media = None
-    await _check_background(conn, v["project_id"], body.model_dump())
+    await check_look(conn, v["project_id"], body.model_dump())
     v = await fetchone(conn, f"UPDATE videos SET look=%s, status='draft', error='' WHERE id=%s RETURNING {COLS}",
                        (Jsonb(body.model_dump()), video_id))
     out = await _out(conn, v)
@@ -323,7 +325,8 @@ async def start_render(video_id: int, body: RenderIn | None = None, user=Depends
     # Verrou : le morceau ne peut pas être supprimé pendant la mise en file.
     if v["music"] and not await fetchone(conn, "SELECT 1 FROM music WHERE id=%s FOR SHARE", (v["music"]["id"],)):
         raise HTTPException(422, "le morceau choisi n'existe plus : choisissez-en un autre, ou aucun")
-    await _check_background(conn, v["project_id"], v["look"])
+    if v["look"]:
+        await check_look(conn, v["project_id"], v["look"])
     n = await fetchone(conn, "SELECT count(*)::int AS n FROM videos WHERE status='queued'")
     if n["n"] >= MAX_QUEUED:
         raise HTTPException(429, f"{MAX_QUEUED} vidéos attendent déjà : réessayez quand l'une d'elles sera prête")

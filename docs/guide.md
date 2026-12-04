@@ -259,7 +259,8 @@ telles quelles, avec leurs réglages.
 
 Par défaut, Tamtam propose **trois thèmes différents**. Claude les choisit selon l'angle de chaque vidéo et évite, si
 possible, ceux utilisés récemment dans le projet. Sans Claude, Tamtam prend d'abord ceux qui n'ont pas servi récemment.
-Pour avoir le même thème partout, choisissez-le avant de demander les scénarios.
+Pour avoir le même thème partout, choisissez-le avant de demander les scénarios. Cochez **Choisir ce thème par défaut
+pour les prochaines vidéos de ce projet** pour ne plus avoir à le refaire.
 
 Cliquez sur **Aperçu et apparence** sous un scénario. Une image de chaque scène s'affiche, avec vos textes et vos
 médias, sans attendre la fabrication.
@@ -274,6 +275,13 @@ médias, sans attendre la fabrication.
 - **Réglages** : police, fond (couleur unie, dégradé, pois ou image de la médiathèque), cadre des médias, arrivée du
   texte, transition, rythme et deux couleurs. « Selon le thème » ou « Automatique » revient au choix de Tamtam.
   **Réglages du thème** les remet tous à zéro, sans changer de thème.
+- **Format** : vertical (par défaut, pour TikTok, Reels et Shorts), carré ou paysage. Voir « Choisir le format ».
+- **Logo pendant la vidéo** : petit logo en haut à gauche ou à droite de chaque scène, sauf l'écran de fin qui le
+  montre déjà en grand. Le contenu descend un peu pour lui laisser la place. Il faut avoir choisi un logo en créant la
+  vidéo.
+- **Changer de scène sur les temps de la musique** : voir « Ajouter de la musique à une vidéo ».
+- **Ma police** : voir « Utiliser votre police ».
+- **Enregistrer comme « Mon thème »** : voir ci-dessous.
 
 Cliquez sur **Enregistrer**, ou directement sur **Fabriquer la vidéo**, qui enregistre aussi.
 
@@ -287,6 +295,48 @@ Cliquez sur **Enregistrer**, ou directement sur **Fabriquer la vidéo**, qui enr
 - L'appli Android garde l'apparence choisie sur le site. Si vous y changez le style d'une vidéo, il remplace le thème ;
   les autres réglages restent.
 - Vos anciennes vidéos gardent leur style.
+
+#### Mon thème
+
+**Enregistrer comme « Mon thème »** garde tous les réglages de la vidéo pour le projet : thème de base, couleurs,
+police, fond, cadre, mouvements, format, logo et calage sur la musique. Ensuite :
+
+- dans **Créer une vidéo**, choisissez **Mon thème** dans la liste **Thème** : les trois scénarios le prennent ;
+- dans **Aperçu et apparence**, choisissez **Mon thème** dans la liste **Thème** pour l'appliquer à une vidéo déjà
+  préparée.
+
+Il y a un « Mon thème » par projet. L'enregistrer à nouveau remplace le précédent ; les vidéos déjà préparées ne
+changent pas.
+
+#### Choisir le format
+
+| Format | Taille | Pour |
+|---|---|---|
+| Vertical | 1080 × 1920 | TikTok, Reels Instagram et Facebook, YouTube Shorts |
+| Carré | 1080 × 1080 | fil Instagram et Facebook, LinkedIn, X ; aussi accepté en Short |
+| Paysage | 1920 × 1080 | X, LinkedIn, Facebook, Bluesky |
+
+- En vertical, les textes évitent les zones couvertes par les boutons des réseaux (en haut, en bas et à droite). En
+  carré et en paysage, il y a seulement une marge autour.
+- En paysage, le texte forme une colonne à gauche et le média est à droite.
+- Une vidéo en paysage n'est pas un Short : YouTube la refuse comme Short. TikTok et les Reels l'affichent avec des
+  bandes. Pour ces réseaux, gardez le vertical.
+- Pour avoir une vidéo dans deux formats, demandez des scénarios deux fois et choisissez un format pour chacun.
+
+#### Utiliser votre police
+
+Dans **Aperçu et apparence → Envoyer ma police**, choisissez la licence de la police, cochez la case, puis le fichier
+(TTF, OTF, WOFF ou WOFF2, 4 Mo au plus). Choisissez ensuite **Ma police** dans la liste **Police**. Elle sert à tous les
+textes de la vidéo, sous-textes compris.
+
+- **Vérifiez la licence.** Beaucoup de polices gratuites ne sont permises que pour un usage personnel. Une police sous
+  licence libre (OFL, par exemple celles de Google Fonts) convient. Une police achetée doit couvrir l'usage dans des
+  vidéos ; certaines licences « bureau » ne le couvrent pas.
+- Tamtam vérifie que le fichier est bien une police lisible et qu'il contient les lettres courantes du français
+  (accents, ç, œ, €). Sinon, il la refuse.
+- Il y a une police par projet : en envoyer une autre la remplace. **Supprimer** l'enlève ; les vidéos qui l'utilisaient
+  demandent d'en choisir une autre avant d'être fabriquées.
+- La police est utilisée dans son épaisseur unique : Tamtam n'invente pas de gras.
 
 ### Ajouter de la musique à une vidéo
 
@@ -305,6 +355,12 @@ bas). Ils servent ensuite pour tous les projets.
 
 Tamtam met tous les morceaux à un volume proche, les reprend en boucle s'ils sont trop courts et les termine en
 douceur. Le volume baisse quand on entend le jeu.
+
+**Changer de scène sur les temps de la musique** (dans **Aperçu et apparence**) : chaque scène se termine sur le temps
+du morceau le plus proche, en tenant compte de l'instant où il commence. La durée de chaque scène change d'un
+demi-temps au plus ; la durée totale peut donc changer de quelques dixièmes de seconde. Le scénario enregistré, lui, ne
+change pas. Ce n'est possible qu'avec un morceau composé par Claude depuis Tamtam 1.18.0 : Tamtam connaît alors son
+tempo exact. Pour les morceaux envoyés, ou composés avant, la case est grisée.
 
 | Licence | Utilisable ? |
 |---|---|

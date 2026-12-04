@@ -1,8 +1,18 @@
 // Page de rendu : `init(spec)` construit les scènes, puis `seek(t)` affiche exactement l'instant t.
 // Aucune animation ne dépend de l'horloge : la vidéo est identique à chaque rendu.
 "use strict";
-const W = 1080, H = 1920;
-let spec, scenes = [], total = 0, loads = [];
+// Formats. Vertical : zones couvertes par l'interface des réseaux (haut, bas, bord droit). Carré et paysage : simples
+// marges. k : taille des textes ; s : hauteur des décors ; cols : en paysage, le texte forme une colonne à gauche.
+const FORMATS = {
+  vertical: { W: 1080, H: 1920, k: 1, hk: 1, s: 1, side: 70, tw: 880, top: 215, bottom: 1640, midTop: 430, midH: 1050, low: 430,
+    ax: 60, aw: 900, deco: 130, rule: 178, bar: 130, countY: 860, quoteTop: 330, quoteH: 1150, listBottom: 1500, poster: 1420, badge: 96 },
+  carre: { W: 1080, H: 1080, k: 0.78, hk: 0.72, s: 0.5625, side: 70, tw: 880, top: 70, bottom: 1010, midTop: 80, midH: 920, low: 80,
+    ax: 60, aw: 900, deco: 14, rule: 36, bar: 48, countY: 540, quoteTop: 80, quoteH: 920, listBottom: 1010, poster: 960, badge: 76 },
+  paysage: { W: 1920, H: 1080, k: 0.82, hk: 0.72, s: 0.5625, side: 110, tw: 1640, top: 70, bottom: 1010, midTop: 80, midH: 920, low: 80,
+    ax: 100, aw: 1660, deco: 14, rule: 36, bar: 48, countY: 540, quoteTop: 80, quoteH: 920, listBottom: 1010, poster: 960, badge: 76, cols: 850 },
+};
+let G = FORMATS.vertical, W = 1080, H = 1920;
+let spec, scenes = [], total = 0, loads = [], problems = [];
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const out = (t) => 1 - Math.pow(1 - clamp(t), 3);
@@ -58,7 +68,7 @@ function palette(c, chosen) {
 const rnd = (n) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };   // toujours le même tirage
 const wave = (y, amp, seed) => {
   let d = `M-60 ${y}`;
-  for (let i = 0; i <= 6; i++) d += ` Q${i * 200 - 10} ${y + (rnd(seed + i) - 0.5) * amp * 2} ${i * 200 + 80} ${y + (rnd(seed + i + 9) - 0.5) * amp}`;
+  for (let i = 0; i <= Math.ceil(W / 200); i++) d += ` Q${i * 200 - 10} ${y + (rnd(seed + i) - 0.5) * amp * 2} ${i * 200 + 80} ${y + (rnd(seed + i + 9) - 0.5) * amp}`;
   return d;
 };
 const root0 = () => document.getElementById("stage");
@@ -67,10 +77,10 @@ const DECOR = {
     const px = Array.from({ length: 26 }, (_, i) => {
       const e = el("px", d), s = [8, 12, 20][i % 3];
       Object.assign(e.style, { width: `${s}px`, height: `${s}px`, opacity: String(0.35 + 0.5 * rnd(i + n)) });
-      return { e, x: Math.round(rnd(i * 3 + n) * 1060), y: rnd(i * 7 + n) * 1920, v: s * 9 };
+      return { e, x: Math.round(rnd(i * 3 + n) * (W - 20)), y: rnd(i * 7 + n) * H, v: s * 9 };
     });
     el("floor", d);
-    return (t) => px.forEach((p) => { p.e.style.transform = `translate(${p.x}px, ${Math.round(((p.y + t * p.v) % 1920) / 8) * 8}px)`; });
+    return (t) => px.forEach((p) => { p.e.style.transform = `translate(${p.x}px, ${Math.round(((p.y + t * p.v) % H) / 8) * 8}px)`; });
   },
   bd(d) {
     const r = el("rays", d);
@@ -92,32 +102,36 @@ const DECOR = {
   doux(d, n) {
     // Dégradés dessinés dans un tout petit canevas, agrandi ensuite : bien plus rapide qu'en plein écran.
     const cv = el("cloud", d, "canvas"), g = cv.getContext("2d"), st = getComputedStyle(root0());
-    cv.width = 54; cv.height = 96;
+    const cw = Math.round(W / 20), ch = Math.round(H / 20), fx = cw / 54, fy = ch / 96, rr = 30 * Math.max(cw, ch) / 96;
+    cv.width = cw; cv.height = ch;
     const col = ["p1", "p2", "soft", "cut1"].map((v) => st.getPropertyValue(`--${v}`).trim());
     return (t) => {
-      const bg = g.createLinearGradient(0, 0, 40, 96);
+      const bg = g.createLinearGradient(0, 0, 40 * fx, ch);
       bg.addColorStop(0, col[0]); bg.addColorStop(1, col[1]);
-      g.globalAlpha = 1; g.fillStyle = bg; g.fillRect(0, 0, 54, 96);
+      g.globalAlpha = 1; g.fillStyle = bg; g.fillRect(0, 0, cw, ch);
       [col[2], col[0], col[3]].forEach((c, k) => {
-        const x = [2, 47, 20][(k + n) % 3] + 3.5 * Math.sin(t * 0.6 + k * 2), y = [15, 57, 85][(k + n) % 3] + 3 * Math.cos(t * 0.5 + k);
-        const r = g.createRadialGradient(x, y, 0, x, y, 30), clear = c.replace("rgb(", "rgba(").replace(")", ",0)");
+        const x = ([2, 47, 20][(k + n) % 3] + 3.5 * Math.sin(t * 0.6 + k * 2)) * fx, y = ([15, 57, 85][(k + n) % 3] + 3 * Math.cos(t * 0.5 + k)) * fy;
+        const r = g.createRadialGradient(x, y, 0, x, y, rr), clear = c.replace("rgb(", "rgba(").replace(")", ",0)");
         r.addColorStop(0, c); r.addColorStop(1, clear);
-        g.globalAlpha = 0.75; g.fillStyle = r; g.fillRect(0, 0, 54, 96);
+        g.globalAlpha = 0.75; g.fillStyle = r; g.fillRect(0, 0, cw, ch);
       });
     };
   },
   papier(d, n) {
-    const flip = n % 2;
-    d.innerHTML = `<svg viewBox="0 0 1080 1920"><g fill="rgba(60,40,20,.16)"><path d="${wave(1535, 60, n)} V2000 H-60Z"/><path d="${wave(1725, 50, n + 4)} V2000 H-60Z"/></g>`
-      + `<path class="a" fill="var(--cut3)" d="${wave(1525, 60, n)} V2000 H-60Z"/><path class="b" fill="var(--cut1)" d="${wave(1715, 50, n + 4)} V2000 H-60Z"/>`
-      + `<circle cx="${flip ? 110 : 970}" cy="36" r="150" fill="rgba(60,40,20,.14)"/><circle cx="${flip ? 110 : 970}" cy="26" r="150" fill="var(--cut2)"/></svg>`;
+    // Carré et paysage : vagues basses, sous le texte du bas.
+    const flip = n % 2, s = G.s, low = H > W ? 1 : 0.17, y = (v) => H - (1920 - v) * s * low, cx = flip ? 110 : W - 110, r = 150 * Math.max(s, 0.7);
+    d.innerHTML = `<svg viewBox="0 0 ${W} ${H}"><g fill="rgba(60,40,20,.16)"><path d="${wave(y(1535), 60 * s * low, n)} V${H + 80} H-60Z"/><path d="${wave(y(1725), 50 * s * low, n + 4)} V${H + 80} H-60Z"/></g>`
+      + `<path class="a" fill="var(--cut3)" d="${wave(y(1525), 60 * s * low, n)} V${H + 80} H-60Z"/><path class="b" fill="var(--cut1)" d="${wave(y(1715), 50 * s * low, n + 4)} V${H + 80} H-60Z"/>`
+      + `<circle cx="${cx}" cy="${36 - 150 + r}" r="${r}" fill="rgba(60,40,20,.14)"/><circle cx="${cx}" cy="${26 - 150 + r}" r="${r}" fill="var(--cut2)"/></svg>`;
     const [a, b] = [d.querySelector(".a"), d.querySelector(".b")];
     return (t) => { a.style.transform = `translateX(${Math.sin(t) * 14}px)`; b.style.transform = `translateX(${-Math.sin(t * 1.2) * 18}px)`; };
   },
   sport(d) {
-    const list = [[-110, 1, 0.95], [40, 0.3, 0.5], [1690, 0.5, 0.5], [1810, 1, 0.95]].map(([y, h, o], i) => {
+    // Carré et paysage : bandes inclinées repoussées vers les coins, loin des titres.
+    const s = G.s, e = H > W ? 0 : Math.round(Math.sin(9 * Math.PI / 180) * W / 2 + 10);
+    const list = [[-110 * s - e, 1, 0.95], [40 * s - e, 0.3, 0.5], [H - 230 * s + e, 0.5, 0.5], [H - 110 * s + e, 1, 0.95]].map(([y, h, o], i) => {
       const e = el("stripe", d);
-      Object.assign(e.style, { top: `${y}px`, height: `${130 * h}px`, opacity: String(o) });
+      Object.assign(e.style, { top: `${y}px`, height: `${130 * h * s}px`, opacity: String(o) });
       return { e, v: i % 2 ? -1 : 1 };
     });
     return (t, first) => list.forEach(({ e, v }) => { e.style.transform = `translateX(${v * ((first ? 0 : (1 - out(t / 0.5)) * 1600) - t * 30)}px) rotate(-9deg)`; });
@@ -230,10 +244,10 @@ function shrink(box, maxH, min = 36) {
 function textBlock(root, sc, cls, size, maxH) {
   if (!sc.text && !sc.sub) return { box: null, update() {} };
   const box = el(`txt ${cls}${themed() && cls.includes("over") && !cls.includes("mid") ? " panel" : ""}`, root);
-  const ws = words(box, sc.text, Math.round(size * (SIZE[opt("font")] || 1)));
+  const ws = words(box, sc.text, Math.round(size * G.k * (SIZE[opt("font")] || 1)));
   let sub = null;
   if (sc.sub) { sub = el("sub", box); sub.textContent = sc.sub; }
-  shrink(box, maxH);
+  shrink(box, maxH * G.hk);
   // Sous-titres mot par mot : quelques mots à la fois, le mot dit est surligné.
   const groups = [];
   if (sc.words && ws.length > 1) {
@@ -275,6 +289,18 @@ function textBlock(root, sc, cls, size, maxH) {
       if (sub) sub.style.opacity = String(first ? 0.92 : 0.92 * clamp((t - 0.25 - ws.length * 0.06) / 0.35));
     },
   };
+}
+
+// Titre et zone du média. Vertical et carré : titre en haut, média dessous. Paysage : colonne de texte à gauche.
+// `gap` : espace sous le titre ; `empty` : haut de la zone sans titre (en vertical).
+function region(root, sc, size, maxH, gap = 55, empty = 230) {
+  if (G.cols && (sc.text || sc.sub)) {
+    const tx = textBlock(root, sc, "col", size, G.midH / G.hk);
+    return { tx, area: { x: G.cols, y: G.top, w: W - G.cols - G.side, h: G.bottom - G.top } };
+  }
+  const tx = textBlock(root, sc, "top", size, maxH);
+  const top = tx.box ? G.top + tx.box.offsetHeight + gap : G.top + empty - 215;
+  return { tx, area: { x: G.ax, y: top, w: G.aw, h: G.bottom - top } };
 }
 
 // Média : image fixe, ou suite d'images extraites de la vidéo in-game
@@ -335,7 +361,7 @@ const BUILD = {
       const tx = sc.layout === 1 ? textBlock(root, { ...sc, words: false }, "mid left hl", 128, 1000)
         : textBlock(root, { ...sc, words: false }, "top poster", 170, 1080);
       let rule;
-      if (sc.layout === 2) rule = el("poster-rule", root);
+      if (sc.layout === 2) { rule = el("poster-rule", root); rule.style.top = `${G.poster}px`; }
       return (t, d, first) => {
         back0(t, first);
         if (rule) rule.style.transform = `scaleX(${first ? 1 : out((t - 0.1) / 0.5)})`;
@@ -349,18 +375,23 @@ const BUILD = {
       back0(t, first);
       if (!a) { tx.update(t, first, d); return; }
       a.style.transform = `translate(${-380 + t * 40}px, ${-260 + t * 30}px)`;
-      b.style.transform = `translate(${600 - t * 40}px, ${1280 - t * 45}px)`;
+      b.style.transform = `translate(${W - 480 - t * 40}px, ${H - 640 - t * 45}px)`;
       tx.update(t, first, d);
     };
   },
   telephone(root, sc, medias, size = 84) {
     // Texte en bas : le rond décoratif passe en haut, pour ne pas éclaircir le fond derrière les mots.
-    const back0 = decor(root, () => { el("blob", root).style.transform = sc.layout === 1 ? "translate(420px, -520px)" : "translate(420px, 900px)"; });
+    const back0 = decor(root, () => { el("blob", root).style.transform = sc.layout === 1 ? `translate(${W - 660}px, ${-520 * G.s}px)` : `translate(${W - 660}px, ${900 * G.s}px)`; });
     if (sc.layout === 1) {
-      // Texte sous le média, au-dessus de la zone des boutons des réseaux.
-      const tx = textBlock(root, sc, "low", 84, 300);
-      const bottom = tx.box ? 1490 - tx.box.offsetHeight - 50 : 1640;
-      const { c, img } = card(root, sc.m1, { x: 60, y: 215, w: 900, h: bottom - 215 });
+      // Texte sous le média, au-dessus de la zone des boutons des réseaux. En paysage : colonne de texte.
+      let tx, area;
+      if (G.cols) ({ tx, area } = region(root, sc, 84, 300));
+      else {
+        tx = textBlock(root, sc, "low", 84, 300);
+        const bottom = tx.box ? H - G.low - tx.box.offsetHeight - 50 : G.bottom;
+        area = { x: G.ax, y: G.top, w: G.aw, h: bottom - G.top };
+      }
+      const { c, img } = card(root, sc.m1, area);
       medias.push(media(sc.m1, [img]));
       return (t, d, first) => {
         back0(t, first);
@@ -370,9 +401,8 @@ const BUILD = {
     }
     if (sc.layout === 2) {
       // Cadre penché qui arrive par le côté.
-      const tx = textBlock(root, sc, "top", 84, 270);
-      const top = tx.box ? 215 + tx.box.offsetHeight + 80 : 250;
-      const { c, img } = card(root, sc.m1, { x: 120, y: top, w: 840, h: 1600 - top });
+      const { tx, area } = region(root, sc, 84, 270, 80, 250);
+      const { c, img } = card(root, sc.m1, { x: area.x + 60, y: area.y, w: area.w - 60, h: area.h - 40 });
       medias.push(media(sc.m1, [img]));
       return (t, d, first) => {
         const k = first ? 1 : back(t / 0.6);
@@ -381,9 +411,8 @@ const BUILD = {
         tx.update(t, first, d);
       };
     }
-    const tx = textBlock(root, sc, "top", size, 270);
-    const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
-    const { c, img } = card(root, sc.m1, { x: 60, y: top, w: 900, h: 1640 - top });
+    const { tx, area } = region(root, sc, size, 270);
+    const { c, img } = card(root, sc.m1, area);
     medias.push(media(sc.m1, [img]));
     return (t, d, first) => {
       const k = first ? 1 : back(t / 0.6);
@@ -395,9 +424,8 @@ const BUILD = {
   },
   zoom(root, sc, medias) {
     const back0 = decor(root);
-    const tx = textBlock(root, sc, "top", 84, 270);
-    const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
-    const { c, img } = card(root, sc.m1, { x: 60, y: top, w: 900, h: 1640 - top });
+    const { tx, area } = region(root, sc, 84, 270);
+    const { c, img } = card(root, sc.m1, area);
     medias.push(media(sc.m1, [img]));
     img.style.transformOrigin = `${sc.focus_x * 100}% ${sc.focus_y * 100}%`;
     return (t, d, first) => {
@@ -428,15 +456,15 @@ const BUILD = {
   },
   duo(root, sc, medias) {
     const back0 = decor(root);
-    const tx = textBlock(root, sc, "top", 84, 270);
-    const top = tx.box ? 215 + tx.box.offsetHeight + 60 : 240;
+    const { tx, area } = region(root, sc, 84, 270, 60, 240), top = area.y;
     // Dès qu'un média est en paysage, les deux vont l'un sous l'autre : côte à côte, il serait minuscule.
-    const land = [sc.m1, sc.m2].map((m) => m.w > m.h), wide = land[0] || land[1];
-    const h = (wide ? 1640 : 1560) - top;
-    const share = land[0] === land[1] ? 0.5 : land[0] ? 0.38 : 0.62;
+    // Sauf si la zone est elle-même large (paysage sans titre).
+    const land = [sc.m1, sc.m2].map((m) => m.w > m.h), wide = (land[0] || land[1]) && area.h > area.w * 0.75;
+    const h = wide ? area.h : area.h - 80;
+    const share = land[0] === land[1] ? 0.5 : land[0] ? 0.38 : 0.62, half = (area.w + 50) / 2;
     const areas = wide
-      ? [{ x: 60, y: top, w: 890, h: h * share - 25 }, { x: 60, y: top + h * share + 25, w: 890, h: h * (1 - share) - 25 }]
-      : [{ x: 50, y: top, w: 475, h }, { x: 545, y: top + 70, w: 475, h }];
+      ? [{ x: area.x, y: top, w: area.w - 10, h: h * share - 25 }, { x: area.x, y: top + h * share + 25, w: area.w - 10, h: h * (1 - share) - 25 }]
+      : [{ x: area.x - 10, y: top, w: half, h }, { x: area.x + half + 10, y: top + 70, w: half, h }];
     const cards = [sc.m1, sc.m2].map((m, i) => {
       const r = card(root, m, areas[i]);
       medias.push(media(m, [r.img]));
@@ -452,7 +480,7 @@ const BUILD = {
     };
   },
   fin(root, sc, medias) {
-    const back0 = decor(root, () => { el("blob", root).style.transform = "translate(90px, 500px)"; });
+    const back0 = decor(root, () => { el("blob", root).style.transform = `translate(90px, ${500 * G.s}px)`; });
     const box = el(`end${sc.layout ? ` end${sc.layout}` : ""}`, root);
     let logo;
     if (spec.logo) {
@@ -492,11 +520,10 @@ const BUILD = {
   // --- Étape 2 : nouvelles scènes
   defile(root, sc, medias) {
     const back0 = decor(root);
-    const tx = textBlock(root, sc, "top", 84, 270);
-    const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
-    const m = sc.m1, fw = 760, fh = Math.min(1640 - top, 1400);
+    const { tx, area } = region(root, sc, 84, 270), top = area.y;
+    const m = sc.m1, fw = Math.min(760, area.w), fh = Math.min(area.h, 1400);
     const c = el("card phone scroll", root);
-    Object.assign(c.style, { width: `${fw}px`, height: `${fh}px`, left: `${(W - fw) / 2}px`, top: `${top}px` });
+    Object.assign(c.style, { width: `${fw}px`, height: `${fh}px`, left: `${G.cols ? area.x + (area.w - fw) / 2 : (W - fw) / 2}px`, top: `${top}px` });
     const screen = el("screen", c), img = el("", screen, "img");
     medias.push(media(m, [img]));
     const ih = screen.clientWidth * m.h / m.w, travel = Math.max(0, ih - screen.clientHeight);
@@ -511,9 +538,8 @@ const BUILD = {
   },
   mosaique(root, sc, medias) {
     const back0 = decor(root);
-    const tx = textBlock(root, sc, "top", 84, 270);
-    const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
-    const list = [sc.m1, sc.m2, sc.m3, sc.m4].filter(Boolean), g = 24, x0 = 60, w = 960, h = 1640 - top;
+    const { tx, area } = region(root, sc, 84, 270), top = area.y;
+    const list = [sc.m1, sc.m2, sc.m3, sc.m4].filter(Boolean), g = 24, x0 = area.x, w = G.cols ? area.w : area.w + 60, h = area.h;
     const half = (w - g) / 2, hh = (h - g) / 2;
     const cells = list.length === 2 ? [[x0, top, w, hh], [x0, top + hh + g, w, hh]]
       : list.length === 3 ? [[x0, top, w, hh], [x0, top + hh + g, half, hh], [x0 + half + g, top + hh + g, half, hh]]
@@ -538,9 +564,7 @@ const BUILD = {
   },
   avant_apres(root, sc, medias) {
     const back0 = decor(root);
-    const tx = textBlock(root, sc, "top", 84, 270);
-    const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
-    const area = { x: 60, y: top, w: 900, h: 1640 - top }, m = sc.m1;
+    const { tx, area } = region(root, sc, 84, 270), m = sc.m1;
     const k0 = Math.min(area.w / m.w, area.h / m.h), w = m.w * k0, h = m.h * k0;
     const c = el("card wide compare", root);
     Object.assign(c.style, { width: `${w}px`, height: `${h}px`, left: `${area.x + (area.w - w) / 2}px`, top: `${area.y + (area.h - h) / 2}px` });
@@ -560,21 +584,21 @@ const BUILD = {
     };
   },
   liste(root, sc) {
-    const back0 = decor(root, () => { el("blob", root).style.transform = "translate(500px, 1100px)"; });
-    const tx = textBlock(root, sc, "top", 96, 300);
-    const top = tx.box ? 215 + tx.box.offsetHeight + 70 : 260;
+    const back0 = decor(root, () => { el("blob", root).style.transform = `translate(${W - 580}px, ${1100 * G.s}px)`; });
+    const { tx, area } = region(root, sc, 96, 300, 70, 260), top = area.y, bottom = G.cols && tx.box ? G.bottom : G.listBottom;
     const box = el("items", root);
-    Object.assign(box.style, { top: `${top}px`, height: `${1500 - top}px` });
+    Object.assign(box.style, { top: `${top}px`, height: `${bottom - top}px` });
+    if (G.cols) Object.assign(box.style, { left: `${area.x + 20}px`, width: `${area.w - 20}px` });
     const rows = sc.items.map((x, i) => {
       const r = el("item", box), b = display(el("bullet", r)), l = display(el("", r, "span"));
       b.textContent = sc.layout === 1 ? "✓" : String(i + 1);
       l.textContent = x;
       return r;
     });
-    let size = 84 * (SIZE[opt("font")] || 1);
+    let size = 84 * G.k * (SIZE[opt("font")] || 1);
     box.style.fontSize = `${size}px`;
     const used = () => rows.reduce((h, r) => h + r.offsetHeight, 0) * 1.25;
-    while (size > 36 && (used() > 1500 - top || box.scrollWidth > box.clientWidth)) { size -= 4; box.style.fontSize = `${size}px`; }
+    while (size > 36 && (used() > bottom - top || box.scrollWidth > box.clientWidth)) { size -= 4; box.style.fontSize = `${size}px`; }
     const step = Math.min(0.7, (sc.duration - 1) / Math.max(1, rows.length));
     return (t, d, first) => {
       back0(t, first);
@@ -618,9 +642,8 @@ const BUILD = {
   },
   pointe(root, sc, medias) {
     const back0 = decor(root);
-    const tx = textBlock(root, sc, "top", 84, 270);
-    const top = tx.box ? 215 + tx.box.offsetHeight + 55 : 230;
-    const { c, img } = card(root, sc.m1, { x: 60, y: top, w: 900, h: 1640 - top });
+    const { tx, area } = region(root, sc, 84, 270);
+    const { c, img } = card(root, sc.m1, area);
     medias.push(media(sc.m1, [img]));
     img.style.transformOrigin = `${sc.focus_x * 100}% ${sc.focus_y * 100}%`;
     const px = parseFloat(c.style.left) + parseFloat(c.style.width) * sc.focus_x,
@@ -655,11 +678,11 @@ const BUILD = {
     };
   },
   avis(root, sc) {
-    const back0 = decor(root, () => { el("blob", root).style.transform = "translate(-300px, 1200px)"; });
+    const back0 = decor(root, () => { el("blob", root).style.transform = `translate(-300px, ${1200 * G.s}px)`; });
     const box = el(`quote${sc.layout === 1 ? " q1" : ""}`, root), mark = display(el("qmark", box));
     mark.textContent = "“";
     const body = el("txt qtext", box);
-    const ws = words(body, sc.text, Math.round(92 * (SIZE[opt("font")] || 1)));
+    const ws = words(body, sc.text, Math.round(92 * G.k * (SIZE[opt("font")] || 1)));
     const stars = [];
     if (sc.stars) {
       const row = el("stars", box);
@@ -674,7 +697,7 @@ const BUILD = {
     }
     let who = null;
     if (sc.sub) { who = el("who", box); who.textContent = `— ${sc.sub}`; }
-    shrink(body, 760);
+    shrink(body, 760 * G.hk);
     return (t, d, first) => {
       back0(t, first);
       mark.style.transform = `scale(${first ? 1 : back(t / 0.5)})`;
@@ -684,12 +707,12 @@ const BUILD = {
     };
   },
   chiffre(root, sc) {
-    const back0 = decor(root, () => { el("blob", root).style.transform = "translate(300px, 300px)"; });
+    const back0 = decor(root, () => { el("blob", root).style.transform = `translate(${W - 780}px, ${300 * G.s}px)`; });
     const box = el(`figure${sc.layout === 1 ? " f1" : ""}`, root), num = display(el("big", box));
     let lab = null;
     if (sc.sub) { lab = el("label", box); lab.textContent = sc.sub; }
     num.textContent = sc.text;
-    let size = 300 * (SIZE[opt("font")] || 1);
+    let size = 300 * G.k * (SIZE[opt("font")] || 1);
     num.style.fontSize = `${size}px`;
     while (size > 60 && num.scrollWidth > num.clientWidth) { size -= 10; num.style.fontSize = `${size}px`; }
     num.style.minWidth = `${num.offsetWidth}px`;
@@ -716,15 +739,49 @@ const BUILD = {
   },
 };
 
+// Police envoyée par l'utilisateur : chargée une fois par adresse. Si elle est illisible, Inter la remplace et le
+// problème est signalé (le rendu s'arrête avec un message, l'aperçu l'affiche).
+const ownFonts = {};
+async function ownFont(url) {
+  if (!(url in ownFonts)) {
+    ownFonts[url] = (async () => {
+      const name = `Perso${Object.keys(ownFonts).length}`;
+      const f = new FontFace(name, `url("${url}")`, { weight: "100 900" });
+      await f.load();
+      document.fonts.add(f);
+      return name;
+    })().catch(() => "");
+  }
+  return ownFonts[url];
+}
+
 window.init = async (s) => {
   spec = s;
-  scenes = []; total = 0; loads = [];      // l'aperçu appelle init plusieurs fois
+  scenes = []; total = 0; loads = []; problems = [];      // l'aperçu appelle init plusieurs fois
   await Promise.all([document.fonts.load("700 80px Inter"), document.fonts.load("400 40px Inter")]);
+  G = { ...(FORMATS[s.look?.format] || FORMATS.vertical) };
+  W = G.W; H = G.H;
   const c = rgb(s.color), st = document.getElementById("stage");
   st.replaceChildren();
   st.removeAttribute("style");
+  Object.assign(document.body.style, { width: `${W}px`, height: `${H}px` });
+  // Logo pendant la vidéo : il prend place au-dessus du contenu, qui descend d'autant.
+  const badge = s.look?.badge && s.logo ? s.look.badge : "";
+  if (badge) {
+    const off = G.badge + (G.cols ? 24 : 30);
+    if (G.midTop < G.top + off) { G.midH -= G.top + off - G.midTop; G.midTop = G.top + off; }
+    if (G.quoteTop < G.top + off) { G.quoteH -= G.top + off - G.quoteTop; G.quoteTop = G.top + off; }
+    G.badgeTop = G.top;
+    G.top += off;
+  }
+  if (s.look?.font === "perso") {
+    const family = s.look.font_url ? await ownFont(s.look.font_url) : "";
+    if (!family) problems.push("votre police n'a pas pu être lue : envoyez-la à nouveau, ou choisissez-en une autre");
+    FONT.perso = [family || "Inter", 400];
+    st.style.setProperty("--perso", `"${family || "Inter"}"`);
+  }
   st.className = [themed() ? "th" : "", s.style, custom() ? "custom" : "", s.look?.color2 ? "two" : "", s.look?.font ? `f-${s.look.font}` : "",
-    s.look?.frame ? `fr-${s.look.frame}` : ""].filter(Boolean).join(" ");
+    s.look?.frame ? `fr-${s.look.frame}` : "", G.W === 1080 && G.H === 1920 ? "" : `fmt ${s.look.format}`].filter(Boolean).join(" ");
   const [family, ...weights] = FONT[opt("font")] || ["Inter", 700];
   const sample = `Aé${s.name}${s.scenes.map((x) => x.text + x.sub).join("")}`;      // charge aussi les lettres accentuées
   await Promise.all(weights.map((w) => document.fonts.load(`${w} 80px "${family}"`, sample)));
@@ -736,6 +793,11 @@ window.init = async (s) => {
   vars.extra = css(colors.second);
   if (themed() || custom()) { if (themed()) delete vars.onaccent; Object.entries(colors).forEach(([k, v]) => { vars[k] = css(v); }); }
   Object.entries(vars).forEach(([k, v]) => st.style.setProperty(`--${k}`, v));
+  // Mesures du format pour la feuille de style (en vertical, ce sont les valeurs d'origine).
+  for (const k of ["W", "H", "side", "tw", "top", "midTop", "midH", "low", "deco", "rule", "bar", "countY", "quoteTop", "quoteH", "badge"]) st.style.setProperty(`--${k}`, `${G[k]}px`);
+  st.style.setProperty("--k", String(G.k));
+  st.style.setProperty("--s", String(G.s));
+  st.style.setProperty("--cw", `${(G.cols || 0) - G.side - 60}px`);
   if (custom()) {
     const { bg, ink: text, solid } = backdrop(c, colors.second);
     Object.entries({ bg, ink: css(text), accent: css(text), onaccent: css(solid) }).forEach(([k, v]) => st.style.setProperty(`--${k}`, v));
@@ -743,6 +805,11 @@ window.init = async (s) => {
   for (const sc of s.scenes) {
     const root = el("scene", st), medias = [];
     const draw = BUILD[sc.type](root, sc, medias);
+    if (badge && sc.type !== "fin") {      // l'écran de fin montre déjà le logo
+      const b = el(`badge ${badge}`, root, "img");
+      b.style.top = `${G.badgeTop}px`;
+      medias.push(media({ kind: "image", url: s.logo }, [b]));
+    }
     for (const m of medias) await m.load();
     scenes.push({ root, medias, draw, start: total, d: sc.duration });
     total += sc.duration;
@@ -750,6 +817,7 @@ window.init = async (s) => {
   await Promise.all(loads);
   return total;
 };
+window.problems = () => problems;
 
 // Le rythme accélère ou ralentit les mouvements, pas la durée des scènes. « Calme » laisse finir le texte des scènes courtes.
 function draw(x, t, first) {
