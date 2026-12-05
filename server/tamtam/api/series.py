@@ -32,7 +32,7 @@ CHUNK = 8 * 1024 * 1024          # taille d'un morceau d'envoi
 UPLOAD_DAYS = 2                  # un envoi pas terminé est effacé après ce délai
 MAX_ACTIVE = 5                   # séries en attente ou en analyse, pour toute l'équipe
 TICK_S = 3
-COLS = ("id, project_id, media_id, title, settings, status, progress, error, note, source, clips, schedule_note, "
+COLS = ("id, project_id, media_id, media_ids, title, settings, status, progress, error, note, source, clips, schedule_note, "
         "created_at")
 
 
@@ -172,7 +172,8 @@ class ScheduleIn(BaseModel):
 
 
 class SeriesIn(BaseModel):
-    media_id: int
+    media_id: int | None = None                  # une seule vidéo (appli Android jusqu'à 0.10)
+    media_ids: list[int] = Field(default_factory=list, max_length=se.MAX_VIDEOS)   # dans l'ordre
     mode: str = Field(default="claude", pattern="^(claude|auto)$")   # auto : passages repérés sans Claude
     count: int = Field(default=0, ge=0, le=se.MAX_CLIPS)             # 0 : Claude décide (3 à 8)
     min_s: int = Field(default=12, ge=se.MIN_CLIP, le=se.MAX_CLIP)
@@ -191,6 +192,25 @@ class SeriesIn(BaseModel):
     tiktok: TikTokOptions = Field(default_factory=TikTokOptions)    # mêmes réglages pour chaque post
     youtube_privacy: str = Field(default="public", pattern="^(public|unlisted|private)$")
     schedule: ScheduleIn = Field(default_factory=ScheduleIn)
+
+
+def video_ids(s: dict) -> list[int]:
+    return list(s.get("media_ids") or ([s["media_id"]] if s.get("media_id") else []))
+
+
+def analyses(analysis: dict | None) -> list[dict]:
+    """Mesures de chaque vidéo de la série (les séries 1.19 n'en ont qu'une, rangée telle quelle)."""
+    if not analysis:
+        return []
+    return analysis["videos"] if "videos" in analysis else [analysis]
+
+
+async def _videos(conn, s: dict, lock: bool = False) -> list[dict | None]:
+    """Les vidéos longues de la série, dans l'ordre ; None pour une vidéo supprimée de la médiathèque."""
+    ids = video_ids(s)
+    rows = {m["id"]: m for m in await fetchall(conn, "SELECT * FROM media WHERE id = ANY(%s) AND project_id=%s"
+                                               + (" FOR KEY SHARE" if lock else ""), (ids, s["project_id"]))}
+    return [rows.get(i) for i in ids]
 
 
 def _platforms(accounts: list[dict]) -> list[str]:
@@ -212,7 +232,8 @@ async def series_out(conn, s: dict) -> dict:
                             (s["id"],))
     posts = {p["id"]: p for p in await fetchall(conn, "SELECT id, status, scheduled_at, body FROM posts WHERE series_id=%s",
                                                 (s["id"],))}
-    long = await fetchone(conn, f"SELECT {MEDIA_COLS} FROM media WHERE id=%s", (s["media_id"],)) if s["media_id"] else None
+    ids = video_ids(s)
+    longs = {m["id"]: m for m in await fetchall(conn, f"SELECT {MEDIA_COLS} FROM media WHERE id = ANY(%s)", (ids,))}
     items = []
     for v in videos:
         p = posts.get(v["post_id"])
@@ -224,7 +245,9 @@ async def series_out(conn, s: dict) -> dict:
     out = {k: s[k] for k in COLS.split(", ")}
     if out["status"] == "producing" and not any(i["status"] in ("queued", "rendering") for i in items):
         out["status"] = "done"      # vidéos supprimées pendant la fabrication : plus rien n'attend
-    return {**out, "video": media_out(long) if long else None, "items": items}
+    videos = [media_out(longs[i]) if i in longs else None for i in ids]
+    out["media_ids"] = ids
+    return {**out, "video": videos[0] if videos else None, "videos": videos, "items": items}
 
 
 async def _active(conn) -> int:
@@ -241,11 +264,20 @@ async def create_series(project_id: int, body: SeriesIn, request: Request, user=
     project = await project_or_404(conn, project_id)
     if body.min_s > body.max_s:
         raise HTTPException(422, "la durée minimale d'un extrait dépasse la durée maximale")
-    m = await fetchone(conn, "SELECT * FROM media WHERE id=%s AND project_id=%s", (body.media_id, project_id))
-    if not m or m["kind"] != "video":
-        raise HTTPException(422, "choisissez une vidéo de la médiathèque du projet")
-    if m["duration_s"] and not se.MIN_LONG_S <= float(m["duration_s"]) <= se.MAX_LONG_S:
-        raise HTTPException(422, f"la vidéo doit durer entre {se.MIN_LONG_S // 60} et {se.MAX_LONG_S // 60} min")
+    ids = list(dict.fromkeys(body.media_ids or ([body.media_id] if body.media_id else [])))
+    if not ids:
+        raise HTTPException(422, "choisissez au moins une vidéo de la médiathèque du projet")
+    rows = {m["id"]: m for m in await fetchall(conn, "SELECT * FROM media WHERE id = ANY(%s) AND project_id=%s",
+                                               (ids, project_id))}
+    if any(i not in rows or rows[i]["kind"] != "video" for i in ids):
+        raise HTTPException(422, "choisissez des vidéos de la médiathèque du projet")
+    for i in ids:
+        if rows[i]["duration_s"] and not se.MIN_LONG_S <= float(rows[i]["duration_s"]) <= se.MAX_LONG_S:
+            raise HTTPException(422, f"« {rows[i]['filename']} » : chaque vidéo doit durer entre "
+                                     f"{se.MIN_LONG_S // 60} et {se.MAX_LONG_S // 60} min")
+    if sum(float(rows[i]["duration_s"] or 0) for i in ids) > se.MAX_TOTAL_S:
+        raise HTTPException(422, f"les vidéos durent plus de {se.MAX_TOTAL_S // 60} min en tout : retirez-en une")
+    m = rows[ids[0]]
     if body.logo_id and not await fetchone(conn, "SELECT 1 FROM media WHERE id=%s AND project_id=%s AND kind='image'",
                                            (body.logo_id, project_id)):
         raise HTTPException(422, "le logo doit être une image du projet")
@@ -276,11 +308,13 @@ async def create_series(project_id: int, body: SeriesIn, request: Request, user=
     if await _active(conn) >= MAX_ACTIVE:
         raise HTTPException(429, f"{MAX_ACTIVE} vidéos longues sont déjà en analyse : réessayez plus tard")
     settings = body.model_dump(mode="json")
+    settings["media_id"], settings["media_ids"] = ids[0], ids
+    title = (m["filename"] or "Vidéo longue")[:180] + (f" + {len(ids) - 1} autre(s)" if len(ids) > 1 else "")
     if not settings["schedule"]["start"]:
         settings["schedule"]["start"] = (date.today() + timedelta(days=1)).isoformat()
-    s = await fetchone(conn, f"INSERT INTO video_series(project_id, media_id, title, settings, created_by) "
-                             f"VALUES (%s,%s,%s,%s,%s) RETURNING {COLS}, created_by",
-                       (project_id, body.media_id, (m["filename"] or "Vidéo longue")[:200], Jsonb(settings), user["id"]))
+    s = await fetchone(conn, f"INSERT INTO video_series(project_id, media_id, media_ids, title, settings, created_by) "
+                             f"VALUES (%s,%s,%s,%s,%s,%s) RETURNING {COLS}, created_by",
+                       (project_id, ids[0], ids, title, Jsonb(settings), user["id"]))
     await conn.commit()
     return await series_out(conn, s)
 
@@ -308,8 +342,14 @@ async def set_clips(series_id: int, body: ClipsIn, user=Depends(current_user), c
     s = await _series(conn, series_id, lock=True)
     if s["status"] != "review":
         raise HTTPException(409, "les extraits ne se modifient qu'avant la fabrication")
-    an = await fetchone(conn, "SELECT analysis FROM video_series WHERE id=%s", (series_id,))
-    got, notes = se.clean_clips(body.clips, an["analysis"], s["settings"]["min_s"], s["settings"]["max_s"], 0)
+    ans = analyses((await fetchone(conn, "SELECT analysis FROM video_series WHERE id=%s", (series_id,)))["analysis"])
+    if len(ans) > 1 and any(c.video is None for c in body.clips):
+        # appli Android 0.10 : elle ne sait pas de quelle vidéo vient un extrait, elle effacerait ce choix
+        raise HTTPException(409, "cette série part de plusieurs vidéos : modifiez ses extraits sur le site, ou mettez "
+                                 "à jour l'appli")
+    if any((c.video or 0) >= len(ans) for c in body.clips):
+        raise HTTPException(422, "un extrait vient d'une vidéo absente de la série")
+    got, notes = se.clean_clips(body.clips, ans, s["settings"]["min_s"], s["settings"]["max_s"], 0)
     if not got:
         raise HTTPException(422, " ".join(notes) or "aucun extrait utilisable")
     s = await fetchone(conn, f"UPDATE video_series SET clips=%s WHERE id=%s RETURNING {COLS}, created_by",
@@ -384,20 +424,22 @@ async def _look(conn, project: dict, st: dict) -> dict:
 async def produce(conn, s: dict) -> None:
     """Dans la transaction de l'appelant : une vidéo et un post brouillon par extrait, vidéos mises en file."""
     st, project = s["settings"], await project_or_404(conn, s["project_id"])
-    m = await fetchone(conn, "SELECT * FROM media WHERE id=%s AND project_id=%s FOR KEY SHARE",
-                       (s["media_id"], s["project_id"]))
-    if not m:
-        raise ValueError("la vidéo longue a été supprimée de la médiathèque")
-    an = (await fetchone(conn, "SELECT analysis FROM video_series WHERE id=%s", (s["id"],)))["analysis"]
-    key = f"m{m['id']}"
-    media = {key: {"media_id": m["id"], "kind": "video", "name": m["filename"][:120],
-                   **{k: an[k] for k in ("width", "height", "duration", "has_audio")}}}
+    longs = await _videos(conn, s, lock=True)
+    ans = analyses((await fetchone(conn, "SELECT analysis FROM video_series WHERE id=%s", (s["id"],)))["analysis"])
+    used = {se.Clip(**c).video or 0 for c in s["clips"]}
+    if any(v >= len(longs) or v >= len(ans) or not longs[v] for v in used):
+        raise ValueError("une des vidéos longues a été supprimée de la médiathèque" if len(longs) > 1 else
+                         "la vidéo longue a été supprimée de la médiathèque")
     look = await _look(conn, project, st)
     accounts = await fetchall(conn, "SELECT id, platform FROM social_accounts WHERE project_id=%s AND id = ANY(%s)",
                               (s["project_id"], st["account_ids"]))
     tiktok = TikTokOptions(**st["tiktok"])
     for n, raw in enumerate(s["clips"]):
         c = se.Clip(**raw)
+        m, an = longs[c.video or 0], ans[c.video or 0]
+        key = f"m{m['id']}"
+        media = {key: {"media_id": m["id"], "kind": "video", "name": m["filename"][:120],
+                       **{k: an[k] for k in ("width", "height", "duration", "has_audio")}}}
         x, notes = sc.clean(se.scenario_for(c, key, an["has_audio"], st["end_screen"],
                                          ai.cta_for(st["cta"], st.get("language", ai.VIDEO_LANGUAGE)), st["fit"]), media)
         body = PostIn(project_id=s["project_id"], body=c.common, account_ids=[a["id"] for a in accounts],
@@ -523,27 +565,36 @@ async def analyse_one(app, s: dict) -> None:
     state, st = app.state, s["settings"]
     async with state.pool.connection() as conn:
         project = await project_or_404(conn, s["project_id"])
-        m = await fetchone(conn, "SELECT * FROM media WHERE id=%s AND project_id=%s", (s["media_id"], s["project_id"]))
+        longs = await _videos(conn, s)
         accounts = await fetchall(conn, "SELECT id, platform FROM social_accounts WHERE project_id=%s AND id = ANY(%s)",
                                   (s["project_id"], st["account_ids"]))
         ai_settings = await _settings(conn)
         await conn.commit()
-    if not m:
-        raise ValueError("la vidéo longue a été supprimée de la médiathèque")
-    path = media_mod.path_for(state.settings.data_dir, m["token"], m["ext"])
-    async with runner.heavy:      # ffmpeg lit toute la vidéo : jamais en même temps qu'un rendu
-        an = await asyncio.to_thread(se.analyse, path)
-    await _set(app, s["id"], analysis=an, progress=40)
+    if not longs or not all(longs):
+        raise ValueError("une des vidéos longues a été supprimée de la médiathèque" if len(longs) > 1 else
+                         "la vidéo longue a été supprimée de la médiathèque")
+    paths = [media_mod.path_for(state.settings.data_dir, m["token"], m["ext"]) for m in longs]
+    ans = []
+    for k, (m, path) in enumerate(zip(longs, paths)):
+        try:
+            async with runner.heavy:      # ffmpeg lit toute la vidéo : jamais en même temps qu'un rendu
+                ans.append(await asyncio.to_thread(se.analyse, path))
+        except clips.ClipError as exc:
+            raise clips.ClipError(f"« {m['filename']} » : {exc}" if len(longs) > 1 else str(exc)) from exc
+        await _set(app, s["id"], progress=round(40 * (k + 1) / len(longs)))
+    if sum(a["duration"] for a in ans) > se.MAX_TOTAL_S + 1:
+        raise ValueError(f"les vidéos durent plus de {se.MAX_TOTAL_S // 60} min en tout : retirez-en une")
+    await _set(app, s["id"], analysis={"videos": ans})
     platforms = _platforms(accounts) or ["instagram"]
     brief = {"name": project["name"], "description": project["description"], "count": st["count"],
              "min_s": st["min_s"], "max_s": st["max_s"], "instructions": st["instructions"], "platforms": platforms,
-             "tone": st.get("tone", ""), "language": st.get("language", ai.VIDEO_LANGUAGE)}
+             "tone": st.get("tone", ""), "language": st.get("language", ai.VIDEO_LANGUAGE), "videos": len(ans)}
     real = st["mode"] == "claude" and bool(ai_settings["api_key_enc"])
     note, source = "", "repérage automatique"
     if real:
         source = "Claude"
         async with runner.heavy:
-            content = await asyncio.to_thread(se.build_content, path, an, brief)
+            content = await asyncio.to_thread(se.build_content, paths, ans, brief)
         await _set(app, s["id"], progress=60)
         try:
             got, note, used = await se.choose(state.vault.open(ai_settings["api_key_enc"]), ai_settings["model"],
@@ -561,12 +612,13 @@ async def analyse_one(app, s: dict) -> None:
             await conn.commit()
         _log.info("série %s : extraits choisis par Claude, %s+%s jetons", s["id"], used["input"], used["output"])
     else:
-        got = se.offline(an, brief)
+        got = se.offline(ans, brief)
         if st["mode"] == "claude":
             source, note = "simulation", "Mode simulation : passages repérés automatiquement, Claude n'a pas été appelé."
-    chosen, notes = se.clean_clips(got, an, st["min_s"], st["max_s"], st["count"])
+    chosen, notes = se.clean_clips(got, ans, st["min_s"], st["max_s"], st["count"])
     if not chosen:
-        raise ValueError("aucun extrait utilisable dans cette vidéo : relancez, ou choisissez une autre vidéo")
+        raise ValueError(f"aucun extrait utilisable dans {'ces vidéos' if len(ans) > 1 else 'cette vidéo'} : relancez, "
+                         "ou choisissez d'autres vidéos")
     note = " ".join([note, *notes]).strip()[:1000]
     async with state.pool.connection() as conn:
         cur = await conn.execute(f"UPDATE video_series SET clips=%s, note=%s, source=%s, progress=100, status='review' "

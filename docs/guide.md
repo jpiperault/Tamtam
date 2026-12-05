@@ -407,19 +407,23 @@ Les morceaux durent environ 25 à 60 secondes.
 
 ### Découper une vidéo longue en plusieurs posts
 
-Page **Vidéo longue** : une vidéo de 1 à 20 minutes (une partie, une démonstration, un live) devient 2 à 8 vidéos
-courtes de 8 à 30 secondes, chacune avec son post. Tout se fait tout seul, en arrière-plan : vous pouvez quitter la
+Page **Vidéo longue** : une ou plusieurs vidéos de 1 à 20 minutes (des parties, des démonstrations, des lives)
+deviennent 2 à 12 vidéos courtes de 8 à 30 secondes, chacune avec son post. Tout se fait tout seul, en arrière-plan : vous pouvez quitter la
 page.
 
-1. **Nouvelle série**, puis choisissez la vidéo dans la médiathèque ou **Envoyer une vidéo** (jusqu'à 800 Mo). Le
-   fichier part par morceaux : si la connexion coupe, choisissez à nouveau le même fichier, l'envoi reprend là où il
-   s'était arrêté.
+1. **Nouvelle série**, puis choisissez une vidéo dans la médiathèque ou **Envoyer une vidéo** (jusqu'à 800 Mo).
+   Recommencez pour en ajouter d'autres : **5 vidéos au plus, 60 minutes en tout**. La corbeille retire une vidéo de
+   la liste. Chaque fichier part par morceaux : si la connexion coupe, choisissez à nouveau le même fichier, l'envoi
+   reprend là où il s'était arrêté.
+   Avec plusieurs vidéos, **Claude choisit les meilleurs moments parmi toutes** : une vidéo moins bonne peut ne donner
+   aucun extrait.
 2. **Les extraits** : Claude les choisit et écrit le texte affiché en haut de chaque vidéo et le texte de chaque post
    (adapté à chaque réseau, avec emojis et hashtags, comme un post classique). Choisissez le **ton** des posts et la
    **langue du texte affiché sur les vidéos** (anglais par défaut ; le texte des posts reste dans la langue de la
    présentation, sauf consigne contraire).
    Sans Claude, le **repérage automatique** prend les passages les plus animés, répartis sur
-   toute la vidéo, sans texte. Choisissez le nombre (ou « selon la vidéo ») et la durée des extraits. Cochez **Me
+   toute la vidéo (avec plusieurs vidéos : selon la durée de chacune, au moins un extrait par vidéo quand c'est
+   possible), sans texte. Choisissez le nombre (ou « selon la vidéo ») et la durée des extraits. Cochez **Me
    laisser valider les extraits** pour les revoir avant la fabrication.
 3. **L'apparence** : thème, format, logo et écran de fin, comme pour une vidéo promo. **Image entière** garde toute
    l'image d'une vidéo large, sur un fond flou ; **Remplir l'écran** la recadre sur l'action.
@@ -429,16 +433,20 @@ page.
 
 Ensuite :
 
-- Tamtam regarde la vidéo (changements de plan et moments où le son monte) : une à trois minutes pour 10 minutes de
-  vidéo. Claude reçoit une quarantaine d'images avec leur minutage ; il n'entend pas le son.
-- Si vous validez les extraits : la **frise** montre où ils sont dans la vidéo. Changez le début, la fin, le texte
+- Tamtam regarde chaque vidéo, l'une après l'autre (changements de plan et moments où le son monte) : une à trois
+  minutes pour 10 minutes de vidéo. Claude reçoit une quarantaine d'images avec leur minutage pour une vidéo, une
+  soixantaine en tout pour plusieurs (partagées selon leur durée) ; il n'entend pas le son.
+- Si vous validez les extraits : une **frise** par vidéo montre où ils sont. Avec plusieurs vidéos, chaque extrait
+  indique la vidéo d'où il vient (modifiable). Changez le début, la fin, le texte
   affiché ou le texte du post, retirez ou ajoutez un extrait, puis **Fabriquer les vidéos**.
 - Les vidéos se fabriquent l'une après l'autre (deux à cinq minutes chacune) et chacune est ajoutée à son post. Le
   son de la vidéo d'origine est gardé.
 - Chaque post reste un post normal : **Le post** l'ouvre pour le modifier, le programmer autrement ou le supprimer.
   Sans programmation automatique, **Programmer les posts** le fait en un clic quand les vidéos sont prêtes.
-- Retirer une série garde ses vidéos et ses posts. La vidéo longue reste dans la médiathèque : supprimez-la quand vous
-  n'en avez plus besoin, elle prend de la place.
+- Retirer une série garde ses vidéos et ses posts. Les vidéos longues restent dans la médiathèque : supprimez-les quand vous
+  n'en avez plus besoin, elles prennent de la place.
+- Appli Android : elle découpe une seule vidéo à la fois. Une série de plusieurs vidéos s'y affiche, mais ses extraits
+  se modifient sur le site (tant que l'appli n'est pas à jour).
 
 ### Rédiger avec Claude
 

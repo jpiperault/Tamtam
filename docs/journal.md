@@ -1,5 +1,24 @@
 # Journal
 
+## 1.21.0 — 5 décembre 2026
+
+- **Plusieurs vidéos longues dans une même série** : ajoutez jusqu'à 5 vidéos (60 min en tout), envoyées ou prises
+  dans la médiathèque. Claude les regarde toutes ensemble et choisit les meilleurs moments, d'où qu'ils viennent
+  (2 à 12 extraits). Chaque extrait devient une vidéo courte avec son post, programmé automatiquement comme avant.
+- Sur la page d'une série : une frise par vidéo, et pour chaque extrait la vidéo d'où il vient (modifiable avant la
+  fabrication).
+- Sans Claude, le repérage automatique partage les extraits entre les vidéos selon leur durée, et trouve aussi des
+  extraits dans une vidéo sans changement de plan.
+- Technique : migration 0023 (`video_series.media_ids`), `media_ids` dans `POST /projects/{id}/series` (`media_id`
+  reste accepté), `videos` dans la réponse (`video` reste la première), `video` (place dans la liste, à partir de 0)
+  dans chaque extrait. L'appli Android 0.10 continue de marcher avec une vidéo ; pour une série de plusieurs vidéos,
+  `PUT /series/{id}/clips` sans `video` est refusé (409) pour ne pas mélanger les extraits.
+
+Vérifié : 117 tests, 13 contrôles dans le navigateur avec deux vraies vidéos (10 min et 3 min) : envoi des deux,
+analyse en 118 s, une frise par vidéo, extrait déplacé d'une vidéo à l'autre, 2 vidéos fabriquées (environ 5 min
+chacune), téléphone, aucune erreur. **Pas encore vérifié** : choix des meilleurs moments par le vrai Claude sur
+plusieurs vidéos, 5 vidéos de 10 min sur Hangar (temps d'analyse attendu : 8 à 10 min).
+
 ## 1.20.0 — 5 décembre 2026
 
 - **Langue des textes d'une vidéo** : en créant une vidéo promo ou en découpant une vidéo longue, choisissez la

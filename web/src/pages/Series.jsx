@@ -13,7 +13,7 @@ const STATUS = {
 const VIDEO = { queued: ["info", "Vidéo en attente"], rendering: ["info", "Vidéo en fabrication"], done: ["ok", "Vidéo prête"], error: ["bad", "Vidéo : échec"], draft: ["neutral", "Vidéo à fabriquer"] };
 const active = (s) => ["queued", "analysing", "producing"].includes(s.status);
 const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-const MIN_LONG = 60;
+const MIN_LONG = 60, MAX_VIDEOS = 5, MAX_TOTAL = 3600, MAX_CLIPS = 12;
 const TIKTOK_PRIVACY = { PUBLIC_TO_EVERYONE: "Tout le monde", MUTUAL_FOLLOW_FRIENDS: "Amis", FOLLOWER_OF_CREATOR: "Abonnés", SELF_ONLY: "Moi seulement" };
 const tomorrow = () => { const d = new Date(Date.now() + 864e5); return d.toISOString().slice(0, 10); };
 
@@ -57,7 +57,7 @@ function NewSeries({ project, onCreated }) {
   const status = useLoad(() => api.get("/videos/status"), []);
   const fileRef = useRef(null);
   const [sending, setSending] = useState(null);
-  const [f, setF] = useState({ media_id: null, mode: "claude", tone: "", count: 0, min_s: 12, max_s: 25, review: false, end_screen: true,
+  const [f, setF] = useState({ media_ids: [], mode: "claude", tone: "", count: 0, min_s: 12, max_s: 25, review: false, end_screen: true,
     cta: DEFAULT_CTA.en, language: "en", fit: "auto", instructions: "", theme: "", format: "", logo_id: null, account_ids: [],
     tiktok: { privacy_level: "", allow_comment: true, allow_duet: false, allow_stitch: false }, youtube_privacy: "public",
     schedule: { enabled: true, start: tomorrow(), hour: "18:00", every_days: 1 } });
@@ -71,7 +71,7 @@ function NewSeries({ project, onCreated }) {
     setSending(0);
     const m = await run(() => sendLong(projectId, file, setSending), "Vidéo envoyée");
     setSending(null);
-    if (m) { await lib.reload(); set({ media_id: m.id }); }
+    if (m) { await lib.reload(); setF((x) => ({ ...x, media_ids: x.media_ids.length < MAX_VIDEOS ? [...new Set([...x.media_ids, m.id])] : x.media_ids })); }
   };
   const create = async () => {
     const body = { ...f, count: Number(f.count), min_s: Number(f.min_s), max_s: Number(f.max_s),
@@ -80,19 +80,28 @@ function NewSeries({ project, onCreated }) {
     if (s) onCreated(s);
   };
   const toggle = (id) => set({ account_ids: f.account_ids.includes(id) ? f.account_ids.filter((x) => x !== id) : [...f.account_ids, id] });
-  const ready = f.media_id && (!f.schedule.enabled || !f.account_ids.length || !hasTikTok || f.tiktok.privacy_level);
+  const picked = f.media_ids.map((id) => (lib.data || []).find((m) => m.id === id)).filter(Boolean);
+  const total = picked.reduce((t, m) => t + (m.duration_s || 0), 0);
+  const ready = picked.length > 0 && total <= MAX_TOTAL && (!f.schedule.enabled || !f.account_ids.length || !hasTikTok || f.tiktok.privacy_level);
   return (
     <div className="card stack series-new" style={{ gap: 14 }}>
       <h2 style={{ margin: 0 }}>Nouvelle série</h2>
-      <div className="field"><span className="label">1. La vidéo longue (1 à 20 min)</span>
-        <div className="row" style={{ gap: 8 }}>
-          <select id="series-video" className="select grow" value={f.media_id ?? ""} onChange={(e) => set({ media_id: e.target.value ? Number(e.target.value) : null })}>
-            <option value="">{longs.length ? "Choisir une vidéo de la médiathèque" : "Aucune vidéo de plus d'une minute : envoyez-en une"}</option>
-            {longs.map((m) => <option key={m.id} value={m.id}>{m.filename || `Vidéo ${m.id}`} · {mmss(m.duration_s)} · {Math.round(m.size / 1048576)} Mo</option>)}
+      <div className="field"><span className="label">1. Les vidéos longues (1 à 20 min chacune, {MAX_VIDEOS} au plus)</span>
+        {picked.length > 0 && <div className="stack series-picked" style={{ gap: 6 }}>{picked.map((m, k) => (
+          <div key={m.id} className="row series-pick" style={{ gap: 8 }}>
+            <b>{k + 1}.</b><span className="grow" style={{ minWidth: 0, overflowWrap: "anywhere" }}>{m.filename || `Vidéo ${m.id}`} <span className="small muted">· {mmss(m.duration_s)}</span></span>
+            <button type="button" className="btn small ghost" aria-label={`Retirer ${m.filename || "cette vidéo"}`} onClick={() => set({ media_ids: f.media_ids.filter((x) => x !== m.id) })}><Icon name="trash" size={14} /></button>
+          </div>))}
+          {picked.length > 1 && <span className={`small ${total > MAX_TOTAL ? "series-over" : "muted"}`}>{picked.length} vidéos · {mmss(total)} en tout{total > MAX_TOTAL ? ` : ${MAX_TOTAL / 60} min au plus, retirez-en une` : " : Claude choisit les meilleurs moments parmi toutes"}</span>}
+        </div>}
+        {f.media_ids.length < MAX_VIDEOS && <div className="row" style={{ gap: 8 }}>
+          <select id="series-video" className="select grow" value="" onChange={(e) => e.target.value && set({ media_ids: [...f.media_ids, Number(e.target.value)] })}>
+            <option value="">{longs.length ? (f.media_ids.length ? "Ajouter une autre vidéo de la médiathèque" : "Choisir une vidéo de la médiathèque") : "Aucune vidéo de plus d'une minute : envoyez-en une"}</option>
+            {longs.filter((m) => !f.media_ids.includes(m.id)).map((m) => <option key={m.id} value={m.id}>{m.filename || `Vidéo ${m.id}`} · {mmss(m.duration_s)} · {Math.round(m.size / 1048576)} Mo</option>)}
           </select>
           <button type="button" id="series-upload" className="btn" disabled={sending !== null} onClick={() => fileRef.current.click()}><Icon name="upload" size={16} />{sending !== null ? `Envoi… ${Math.round(sending * 100)} %` : "Envoyer une vidéo"}</button>
           <input ref={fileRef} type="file" hidden accept="video/mp4,video/quicktime" onChange={(e) => { const x = e.target.files[0]; e.target.value = ""; if (x) upload(x); }} />
-        </div>
+        </div>}
         {sending !== null && <div className="progress"><div style={{ width: `${Math.round(sending * 100)}%` }} /></div>}
         <span className="small muted">Jusqu'à {status.data?.long_upload_mb || 800} Mo, envoyée par morceaux : si la connexion coupe, choisissez à nouveau le même fichier et l'envoi reprend là où il s'était arrêté.</span>
       </div>
@@ -101,7 +110,7 @@ function NewSeries({ project, onCreated }) {
           <label className="field">Qui choisit<select id="series-mode" className="select" value={f.mode} onChange={(e) => set({ mode: e.target.value })}>
             <option value="claude">Claude (extraits, textes et posts)</option><option value="auto">Repérage automatique, sans texte</option></select></label>
           <label className="field">Nombre<select id="series-count" className="select" value={f.count} onChange={(e) => set({ count: e.target.value })}>
-            <option value={0}>Selon la vidéo (3 à 8)</option>{[2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+            <option value={0}>{picked.length > 1 ? "Selon les vidéos (3 à 12)" : "Selon la vidéo (3 à 8)"}</option>{[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
           <label className="field">Durée min. (s)<input className="input" type="number" min={8} max={30} value={f.min_s} onChange={(e) => set({ min_s: e.target.value })} /></label>
           <label className="field">Durée max. (s)<input className="input" type="number" min={8} max={30} value={f.max_s} onChange={(e) => set({ max_s: e.target.value })} /></label>
         </div>
@@ -152,7 +161,7 @@ function NewSeries({ project, onCreated }) {
           : "Chaque extrait aura son post en brouillon, avec sa vidéo : vous le relisez et le programmez."}</span>
       </div>
       <div className="row" style={{ justifyContent: "flex-end" }}>
-        <button type="button" id="series-create" className="btn primary" disabled={!ready} onClick={create}><Icon name="sparkle" size={16} />Découper la vidéo</button>
+        <button type="button" id="series-create" className="btn primary" disabled={!ready} onClick={create}><Icon name="sparkle" size={16} />{picked.length > 1 ? `Découper les ${picked.length} vidéos` : "Découper la vidéo"}</button>
       </div>
     </div>
   );
@@ -161,7 +170,7 @@ function NewSeries({ project, onCreated }) {
 function Timeline({ duration, clips, cur, onPick }) {
   return (
     <div className="series-timeline" aria-label="Extraits sur la vidéo">
-      {clips.map((c, i) => (
+      {clips.map(([c, i]) => (
         <button key={i} type="button" className={`series-clip${cur === i ? " on" : ""}`} title={`${c.title || `Extrait ${i + 1}`} · ${mmss(c.start)} → ${mmss(c.end)}`}
           style={{ left: `${(c.start / duration) * 100}%`, width: `${Math.max(0.8, ((c.end - c.start) / duration) * 100)}%` }} onClick={() => onPick?.(i)}>{i + 1}</button>
       ))}
@@ -170,19 +179,37 @@ function Timeline({ duration, clips, cur, onPick }) {
   );
 }
 
-function ClipsEditor({ s, duration, onSaved }) {
+// Les vidéos longues de la série (une frise par vidéo) et la durée de chacune.
+function longVideos(s, clips) {
+  const list = s.videos?.length ? s.videos : [s.video];
+  return list.map((m, v) => ({ m, duration: m?.duration_s || Math.max(60, ...clips.filter((c) => (c.video || 0) === v).map((c) => c.end)) }));
+}
+
+function Timelines({ s, clips, cur, onPick }) {
+  const videos = longVideos(s, clips);
+  return videos.map(({ m, duration }, v) => (
+    <div key={v} className="series-video" data-video={v}>
+      {videos.length > 1 && <span className="small series-vlabel"><b>Vidéo {v + 1}</b> · {m ? m.filename || `Vidéo ${m.id}` : "supprimée"}</span>}
+      <Timeline duration={duration} clips={clips.map((c, i) => [c, i]).filter(([c]) => (c.video || 0) === v)} cur={cur} onPick={onPick} />
+    </div>
+  ));
+}
+
+function ClipsEditor({ s, onSaved }) {
   const run = useRun();
   const [clips, setClips] = useState(s.clips);
   const [cur, setCur] = useState(0);
   const setClip = (i, p) => setClips((l) => l.map((c, k) => (k === i ? { ...c, ...p } : c)));
+  const videos = longVideos(s, clips);
   const add = () => {
     const last = clips[clips.length - 1];
-    const start = Math.min(duration - s.settings.min_s, last ? last.end + 5 : 0);
-    setClips([...clips, { start, end: start + s.settings.max_s, title: "", hook: "", focus_x: 0.5, common: clips[0]?.common || "", versions: {} }]);
+    const video = last?.video || 0;
+    const start = Math.max(0, Math.min(videos[video].duration - s.settings.min_s, last ? last.end + 5 : 0));
+    setClips([...clips, { start, end: start + s.settings.max_s, title: "", hook: "", focus_x: 0.5, common: clips[0]?.common || "", versions: {}, video }]);
     setCur(clips.length);
   };
   const save = async () => {
-    const r = await run(() => api.put(`/series/${s.id}/clips`, { clips: clips.map((c) => ({ ...c, start: Number(c.start), end: Number(c.end) })) }), "Extraits enregistrés");
+    const r = await run(() => api.put(`/series/${s.id}/clips`, { clips: clips.map((c) => ({ ...c, start: Number(c.start), end: Number(c.end), video: Number(c.video || 0) })) }), "Extraits enregistrés");
     if (r) { setClips(r.clips); onSaved(); }
     return r;
   };
@@ -192,12 +219,14 @@ function ClipsEditor({ s, duration, onSaved }) {
   };
   return (
     <div className="stack" style={{ gap: 10 }}>
-      <Timeline duration={duration} clips={clips} cur={cur} onPick={setCur} />
+      <Timelines s={s} clips={clips} cur={cur} onPick={setCur} />
       {clips.map((c, i) => (
         <div key={i} className={`card series-edit${cur === i ? " on" : ""}`} onFocus={() => setCur(i)}>
           <div className="row" style={{ justifyContent: "space-between" }}><b>Extrait {i + 1}{c.title ? ` · ${c.title}` : ""}</b>
             <button type="button" className="btn small ghost" aria-label="Retirer cet extrait" onClick={() => setClips(clips.filter((_, k) => k !== i))}><Icon name="trash" size={14} /></button></div>
           <div className="vid-fields">
+            {videos.length > 1 && <label className="field">Vidéo<select className="select series-from" value={c.video || 0} onChange={(e) => setClip(i, { video: Number(e.target.value) })}>
+              {videos.map(({ m }, v) => <option key={v} value={v} disabled={!m}>{v + 1}. {m ? m.filename || `Vidéo ${m.id}` : "supprimée"}</option>)}</select></label>}
             <label className="field">Début (s)<input className="input series-start" type="number" step={0.1} min={0} value={c.start} onChange={(e) => setClip(i, { start: e.target.value })} /></label>
             <label className="field">Fin (s)<input className="input series-endinput" type="number" step={0.1} min={0} value={c.end} onChange={(e) => setClip(i, { end: e.target.value })} /></label>
             <label className="field">Texte affiché<input className="input series-hook" maxLength={120} value={c.hook} onChange={(e) => setClip(i, { hook: e.target.value })} /></label>
@@ -207,7 +236,7 @@ function ClipsEditor({ s, duration, onSaved }) {
         </div>
       ))}
       <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
-        {clips.length < 8 && <button type="button" className="btn" onClick={add}><Icon name="plus" size={16} />Ajouter un extrait</button>}
+        {clips.length < MAX_CLIPS && <button type="button" className="btn" onClick={add}><Icon name="plus" size={16} />Ajouter un extrait</button>}
         <button type="button" className="btn" onClick={save}>Enregistrer</button>
         <button type="button" id="series-produce" className="btn primary" disabled={!clips.length} onClick={produce}><Icon name="play" size={16} />Fabriquer les {clips.length} vidéos</button>
       </div>
@@ -223,7 +252,9 @@ function Detail({ id, onBack }) {
     return () => clearInterval(t);
   }, [s, reload]);
   if (!s) return <Loading error={error} />;
-  const duration = s.video?.duration_s || Math.max(60, ...s.clips.map((c) => c.end));
+  const videos = longVideos(s, s.clips);
+  const many = videos.length > 1;
+  const length = videos.reduce((t, v) => t + v.duration, 0);
   const drafts = s.items.filter((i) => i.post?.status === "draft" && i.status === "done");
   const [tone, label] = STATUS[s.status] || ["neutral", s.status];
   const act = async (fn, msg) => { if (await run(fn, msg)) reload(); };
@@ -239,22 +270,22 @@ function Detail({ id, onBack }) {
       </div>
       <div className="card stack" style={{ gap: 8 }}>
         <div className="row" style={{ gap: 8 }}><h2 style={{ margin: 0 }} className="grow">{s.title}</h2><Chip tone={tone}>{label}{active(s) && s.progress ? ` · ${s.progress} %` : ""}</Chip></div>
-        <span className="small muted">{s.video ? `${mmss(duration)} · ` : "Vidéo longue supprimée · "}{s.source ? `extraits choisis par ${s.source}` : "analyse à venir"} · créée le {fmtDateTime(s.created_at)}</span>
-        {s.status === "analysing" && <span className="small">Tamtam regarde la vidéo (changements de plan, moments forts du son){s.settings.mode === "claude" ? ", puis Claude choisit les extraits et écrit les textes" : ""}. Comptez une à trois minutes pour 10 min de vidéo.</span>}
+        <span className="small muted">{videos.every((v) => v.m) ? `${many ? `${videos.length} vidéos · ` : ""}${mmss(length)} · ` : many ? "Une des vidéos longues a été supprimée · " : "Vidéo longue supprimée · "}{s.source ? `extraits choisis par ${s.source}` : "analyse à venir"} · créée le {fmtDateTime(s.created_at)}</span>
+        {s.status === "analysing" && <span className="small">Tamtam regarde {many ? `les ${videos.length} vidéos, l'une après l'autre` : "la vidéo"} (changements de plan, moments forts du son){s.settings.mode === "claude" ? `, puis Claude choisit ${many ? "les meilleurs moments parmi toutes" : "les extraits"} et écrit les textes` : ""}. Comptez une à trois minutes pour 10 min de vidéo.</span>}
         {s.status === "producing" && <span className="small">Les vidéos se fabriquent l'une après l'autre (deux à cinq minutes chacune). Chacune est ajoutée à son post dès qu'elle est prête.</span>}
         {s.error && <div className="notice danger">{s.error}</div>}
         {s.note && <div className="notice">{s.note}</div>}
         {s.schedule_note && <div className="notice" id="series-schedule-note">{s.schedule_note}</div>}
-        {s.clips.length > 0 && s.status !== "review" && <Timeline duration={duration} clips={s.clips} />}
+        {s.clips.length > 0 && s.status !== "review" && <Timelines s={s} clips={s.clips} />}
       </div>
-      {s.status === "review" && <ClipsEditor s={s} duration={duration} onSaved={reload} />}
+      {s.status === "review" && <ClipsEditor s={s} onSaved={reload} />}
       {s.items.length > 0 && <div className="card flush">{s.items.map((i) => {
         const [vt, vl] = VIDEO[i.status] || ["neutral", i.status];
         const ps = i.post ? POST_STATUS[i.post.status] || ["neutral", i.post.status] : null;
         const c = s.clips[i.clip];
         return (
           <div key={i.video_id} className="post-row series-item" data-status={i.status}>
-            <div className="post-when">{c ? `${mmss(c.start)} → ${mmss(c.end)}` : ""}</div>
+            <div className="post-when">{c ? `${many ? `Vidéo ${(c.video || 0) + 1} · ` : ""}${mmss(c.start)} → ${mmss(c.end)}` : ""}</div>
             <div className="stack" style={{ gap: 6, minWidth: 0 }}>
               <div className="row" style={{ alignItems: "flex-start", flexWrap: "nowrap", gap: 10 }}>
                 {i.url ? <video src={i.url} controls preload="metadata" className="prep-media" /> : <div className="prep-media series-wait"><Icon name="clock" /></div>}
@@ -292,7 +323,7 @@ export default function Series({ id }) {
   return (
     <>
       <div className="page-head">
-        <div><h1>Vidéo longue</h1><p>{project.name} · une vidéo de quelques minutes devient plusieurs vidéos courtes, chacune avec son post.</p></div>
+        <div><h1>Vidéo longue</h1><p>{project.name} · une ou plusieurs vidéos de quelques minutes deviennent des vidéos courtes, chacune avec son post.</p></div>
         {!creating && <button type="button" id="series-new" className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />Nouvelle série</button>}
       </div>
       {creating && <NewSeries project={project} onCreated={(s) => { setCreating(false); open(s.id); }} />}

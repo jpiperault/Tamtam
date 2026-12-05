@@ -31,6 +31,8 @@ def videos(tmp_path_factory):
        "".join(f"[{i}:v]" for i in range(7)) + "concat=n=7[v];[7:a]volume=eval=frame:volume='if(between(t,40,50),1,0.02)'[a]",
        "-map", "[v]", "-map", "[a]", "-pix_fmt", "yuv420p", "-c:a", "aac", d / "longue.mp4")
     ff("-f", "lavfi", "-i", "testsrc2=s=320x180:r=15:d=10", "-pix_fmt", "yuv420p", d / "courte.mp4")
+    ff("-f", "lavfi", "-i", "testsrc2=s=320x180:r=15:d=65", "-f", "lavfi", "-i", "sine=f=660:d=65", "-pix_fmt", "yuv420p",
+       "-c:a", "aac", "-shortest", d / "longue2.mp4")
     ff("-f", "lavfi", "-i", "color=black:s=360x640:r=30:d=3", "-pix_fmt", "yuv420p", d / "rendu.mp4")
     return d
 
@@ -57,11 +59,33 @@ def test_clean_clips():
         C(start=36, end=42),                                         # trop court une fois décalé
         C(start=95, end=130),                                        # au-delà de la fin
         C(start=60, end=61),                                         # rallongé à la durée minimale
-    ], an, 8, 20, 0)
+    ], [an], 8, 20, 0)
     assert [(c.start, c.end) for c in got] == [(10.5, 26.5), (26.5, 40.0), (60.0, 68.0), (92.0, 100.0)]
     assert got[0].hook == "Le moment" and got[0].focus_x == 1
     assert len(notes) == 1 and "chevauchait" in notes[0]
-    assert len(se.clean_clips(got, an, 8, 20, 2)[0]) == 2
+    assert len(se.clean_clips(got, [an], 8, 20, 2)[0]) == 2
+    assert all(c.video == 0 for c in got)
+    # Plusieurs vidéos : chaque extrait est contrôlé dans sa propre vidéo, et rangé vidéo par vidéo.
+    short = {"duration": 30.0, "cuts": []}
+    got, notes = se.clean_clips([C(start=20, end=40, video=1), C(start=5, end=15, video=0), C(start=1, end=12, video=1),
+                                 C(start=0, end=10, video=3)], [an, short], 8, 20, 0)
+    assert [(c.video, c.start, c.end) for c in got] == [(0, 5, 15), (1, 1, 12), (1, 20, 30)]
+    assert any("absente" in n for n in notes)
+
+
+def test_offline_several():
+    """Sans Claude : les extraits sont partagés entre les vidéos selon leur durée."""
+    def an(d):
+        return {"duration": d, "cuts": [float(t) for t in range(10, int(d), 10)], "loud": [1] * int(d)}
+    brief = {"name": "Jeu", "description": "Un jeu", "count": 6, "min_s": 10, "max_s": 14, "videos": 2}
+    got = se.offline([an(600), an(300)], brief)
+    per = [sum(c.video == v for c in got) for v in (0, 1)]
+    assert per == [4, 2] and all(c.title.startswith(f"Vidéo {c.video + 1}") for c in got)
+    got = se.offline([an(600), an(300), an(120)], {**brief, "count": 2})
+    assert sorted(c.video for c in got) == [0, 1]       # moins d'extraits que de vidéos : les plus longues
+    assert se.still_counts([an(600)]) == [se.STILLS]
+    counts = se.still_counts([an(1800), an(600), an(60)])
+    assert counts[0] > counts[1] > counts[2] == se.STILLS_MIN and sum(counts) <= se.STILLS_MULTI + se.STILLS_MIN
 
 
 def test_scenario_for():
@@ -90,7 +114,11 @@ def test_parse():
            ' "versions": [{"platform": "x", "text": "Court"}, {"platform": "tiktok", "text": "Pas demandé"}]},'
            ' {"start": "abc", "end": 5}], "note": "Rien à signaler"}')
     got, note = se.parse(raw, ["x", "instagram"])
-    assert len(got) == 1 and got[0].versions == {"x": "Court"} and note == "Rien à signaler"
+    assert len(got) == 1 and got[0].versions == {"x": "Court"} and note == "Rien à signaler" and got[0].video == 0
+    raw = '{"clips": [{"video": 2, "start": 1, "end": 20}, {"video": 7, "start": 1, "end": 20}], "note": ""}'
+    got, _ = se.parse(raw, ["x"], 2)
+    assert [c.video for c in got] == [1]                 # numéro de vidéo inventé : extrait écarté
+    assert "video" in se.schema(["x"])["properties"]["clips"]["items"]["required"]
     with pytest.raises(ai.AIError):
         se.parse("pas du json", ["x"])
     blocks = se.schema(["x"])
@@ -101,20 +129,20 @@ def test_post_writing_rules(monkeypatch):
     """Les posts d'une série suivent les mêmes règles de rédaction que les posts classiques, avec le ton choisi."""
     assert ai.WRITING_RULES in se.SYSTEM and ai.WRITING_RULES in ai.SYSTEM_PROMPT
     assert "emoji" in se.SYSTEM and "hashtag" in se.SYSTEM
-    monkeypatch.setattr(se, "still_times", lambda an: [])
+    monkeypatch.setattr(se, "still_times", lambda *a: [])
     an = {"duration": 70, "width": 1280, "height": 720, "has_audio": True, "cuts": [], "loud": [1] * 70}
     brief = {"name": "Jeu", "description": "Un jeu", "count": 0, "min_s": 12, "max_s": 25, "instructions": "",
              "platforms": ["instagram", "tiktok"], "tone": "humour"}
-    text = se.build_content(Path("/nope.mp4"), an, brief)[-1]["text"]
+    text = se.build_content([Path("/nope.mp4")], [an], brief)[-1]["text"]
     assert f"<ton>{ai.TONES['humour']}</ton>" in text
     assert "<langue_des_textes>anglais</langue_des_textes>" in text                    # anglais par défaut
     brief["language"] = "es"
-    assert "<langue_des_textes>espagnol</langue_des_textes>" in se.build_content(Path("/nope.mp4"), an, brief)[-1]["text"]
+    assert "<langue_des_textes>espagnol</langue_des_textes>" in se.build_content([Path("/nope.mp4")], [an], brief)[-1]["text"]
     assert ai.cta_for("Téléchargez l'appli", "en") == "Download the app" and ai.cta_for("", "ja") == ai.DEFAULT_CTA["ja"]
     assert ai.cta_for("Jouez maintenant", "en") == "Jouez maintenant"
     assert set(ai.DEFAULT_CTA) == set(ai.LANGUAGES)
     brief.pop("tone")
-    assert f"<ton>{ai.TONES['']}</ton>" in se.build_content(Path("/nope.mp4"), an, brief)[-1]["text"]
+    assert f"<ton>{ai.TONES['']}</ton>" in se.build_content([Path("/nope.mp4")], [an], brief)[-1]["text"]
 
 
 def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
@@ -215,6 +243,34 @@ def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     assert s2["status"] == "done" and s2["items"][0]["post"]["status"] == "draft"      # pas de programmation demandée
     s2 = ok(client.post(f"/api/v1/series/{s2['id']}/schedule"))
     assert s2["items"][0]["post"]["status"] == "scheduled", s2["schedule_note"]
+
+    # Plusieurs vidéos longues dans une même série.
+    m2 = ok(client.post(f"/api/v1/projects/{pid}/media", files={"file": ("partie2.mp4", (videos / "longue2.mp4").read_bytes())}), 201)
+    multi = {**body, "media_id": None, "media_ids": [m["id"], m2["id"]], "count": 4, "review": True,
+             "schedule": {"enabled": False}}
+    assert client.post(surl, json={**multi, "media_ids": [m["id"], 999999]}).status_code == 422
+    assert client.post(surl, json={**multi, "media_ids": [m["id"]] * 6}).status_code == 422       # 5 au plus
+    assert client.post(surl, json={**multi, "media_ids": []}).status_code == 422
+    s3 = ok(client.post(surl, json=multi), 201)
+    assert s3["media_ids"] == [m["id"], m2["id"]] and s3["video"]["id"] == m["id"] and len(s3["videos"]) == 2
+    assert s3["title"].endswith("+ 1 autre(s)")
+    client.portal.call(analyse)
+    s3 = ok(client.get(f"/api/v1/series/{s3['id']}"))
+    assert s3["status"] == "review" and len(s3["clips"]) == 4, (s3["error"], s3["clips"])
+    assert {c["video"] for c in s3["clips"]} == {0, 1} and s3["clips"] == sorted(s3["clips"], key=lambda c: (c["video"], c["start"]))
+    old_app = [{k: v for k, v in c.items() if k != "video"} for c in s3["clips"]]
+    assert client.put(f"/api/v1/series/{s3['id']}/clips", json={"clips": old_app}).status_code == 409   # Android 0.10
+    bad = [{**s3["clips"][0], "video": 3}]
+    assert client.put(f"/api/v1/series/{s3['id']}/clips", json={"clips": bad}).status_code == 422
+    kept = [c for c in s3["clips"] if c["video"] == 1][:1] + [{**s3["clips"][0], "start": 2, "end": 11}]
+    s3 = ok(client.put(f"/api/v1/series/{s3['id']}/clips", json={"clips": kept}))
+    assert [(c["video"], c["start"]) for c in s3["clips"]][0] == (0, 2) and s3["clips"][1]["video"] == 1
+    s3 = ok(client.post(f"/api/v1/series/{s3['id']}/produce"), 202)
+    vids = {v["id"]: v for v in ok(client.get(f"/api/v1/projects/{pid}/videos"))}
+    keys = [vids[i["video_id"]]["scenario"]["scenes"][0]["media"] for i in sorted(s3["items"], key=lambda i: i["clip"])]
+    assert keys == [f"m{m['id']}", f"m{m2['id']}"]          # chaque vidéo courte part de la bonne vidéo longue
+    client.portal.call(render_all)
+    assert ok(client.get(f"/api/v1/series/{s3['id']}"))["status"] == "done"
 
     # Supprimer la série garde ses vidéos et ses posts.
     post_id = s2["items"][0]["post"]["id"]
