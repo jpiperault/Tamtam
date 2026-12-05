@@ -34,7 +34,7 @@ réseau ramène des visites.
   immédiat, « Mon thème » et thème par défaut du projet, votre police et votre logo, avec une musique choisie dans
   votre bibliothèque (vos morceaux, ou des morceaux composés par Claude) et des changements de scène sur le tempo.
 - **Vidéo longue → plusieurs posts** : une ou plusieurs vidéos de quelques minutes (5 au plus) découpées
-  automatiquement en vidéos courtes (meilleurs moments choisis par Claude), chacune avec son post, programmés à un rythme choisi.
+  automatiquement en vidéos courtes (meilleurs moments choisis par Claude), chacune avec son post et sa musique, programmés à un rythme choisi.
 - **Calendrier** de la semaine, **médiathèque**, **utilisateurs** (administrateurs et membres).
 - **Mode simulation** pour tout essayer sans application développeur.
 

@@ -19,7 +19,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
 from .. import ai, log, media as media_mod
-from ..video import clips, look as look_mod, runner, scenario as sc, series as se
+from ..video import clips, look as look_mod, music as music_mod, runner, scenario as sc, series as se
 from ..video.look import Look
 from .ai import _settings, _used_today
 from .common import current_user, fetchall, fetchone, get_conn, project_or_404
@@ -180,6 +180,8 @@ class SeriesIn(BaseModel):
     max_s: int = Field(default=25, ge=se.MIN_CLIP, le=se.MAX_CLIP)
     review: bool = False                        # valider les extraits avant de fabriquer
     end_screen: bool = True                     # écran de fin avec l'appel à l'action
+    music: bool = True                          # un morceau de la bibliothèque par extrait, comme les vidéos promo
+    sound: bool = True                          # garder le son de la vidéo (la musique baisse alors)
     cta: str = Field(default="Téléchargez l'appli", max_length=60)
     fit: str = Field(default="auto", pattern="^(auto|remplir)$")      # remplir : recadrer une vidéo large
     instructions: str = Field(default="", max_length=2000)
@@ -226,7 +228,7 @@ async def _series(conn, series_id: int, lock: bool = False) -> dict:
 
 
 async def series_out(conn, s: dict) -> dict:
-    videos = await fetchall(conn, "SELECT v.id, v.clip, v.status, v.progress, v.error, v.attach_note, v.post_id, "
+    videos = await fetchall(conn, "SELECT v.id, v.clip, v.status, v.progress, v.error, v.attach_note, v.post_id, v.music, "
                                   "v.scenario->>'title' AS title, m.token, m.ext, m.id AS result_id FROM videos v "
                                   "LEFT JOIN media m ON m.id=v.result_id WHERE v.series_id=%s ORDER BY v.clip, v.id",
                             (s["id"],))
@@ -240,6 +242,7 @@ async def series_out(conn, s: dict) -> dict:
         items.append({"video_id": v["id"], "clip": v["clip"], "title": v["title"], "status": v["status"],
                       "progress": v["progress"], "error": v["error"], "attach_note": v["attach_note"],
                       "url": f"/m/{v['token']}{v['ext']}" if v["token"] else "", "result_id": v["result_id"],
+                      "music": v["music"],
                       "post": {"id": p["id"], "status": p["status"], "scheduled_at": p["scheduled_at"],
                                "excerpt": p["body"][:160]} if p else None})
     out = {k: s[k] for k in COLS.split(", ")}
@@ -434,13 +437,19 @@ async def produce(conn, s: dict) -> None:
     accounts = await fetchall(conn, "SELECT id, platform FROM social_accounts WHERE project_id=%s AND id = ANY(%s)",
                               (s["project_id"], st["account_ids"]))
     tiktok = TikTokOptions(**st["tiktok"])
+    songs = []
+    if st.get("music"):      # séries créées avant la 1.22 : sans musique, comme avant
+        songs = await fetchall(conn, "SELECT id, title, author, license, source_url, mood, duration_s, bpm FROM music "
+                                     "ORDER BY created_at DESC, id DESC LIMIT 60")
+    style = look_mod.BASE.get(look.get("theme") or "punch", look.get("theme") or "punch")
     for n, raw in enumerate(s["clips"]):
         c = se.Clip(**raw)
         m, an = longs[c.video or 0], ans[c.video or 0]
         key = f"m{m['id']}"
         media = {key: {"media_id": m["id"], "kind": "video", "name": m["filename"][:120],
                        **{k: an[k] for k in ("width", "height", "duration", "has_audio")}}}
-        x, notes = sc.clean(se.scenario_for(c, key, an["has_audio"], st["end_screen"],
+        song = music_mod.pick(style, songs, n)
+        x, notes = sc.clean(se.scenario_for(c, key, an["has_audio"] and st.get("sound", True), st["end_screen"],
                                          ai.cta_for(st["cta"], st.get("language", ai.VIDEO_LANGUAGE)), st["fit"]), media)
         body = PostIn(project_id=s["project_id"], body=c.common, account_ids=[a["id"] for a in accounts],
                       overrides={str(a["id"]): c.versions[a["platform"]] for a in accounts
@@ -453,9 +462,10 @@ async def produce(conn, s: dict) -> None:
         await conn.execute("UPDATE posts SET series_id=%s WHERE id=%s", (s["id"], post_id))
         await conn.execute(
             "INSERT INTO videos(project_id, scenario, media, logo_id, source, notes, created_by, look, series_id, clip, "
-            "post_id, status, queued_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued', now() + make_interval(secs => %s))",
+            "post_id, music, status, queued_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued', "
+            "now() + make_interval(secs => %s))",
             (s["project_id"], Jsonb(x.model_dump()), Jsonb(media), st["logo_id"], s["source"] or "série", Jsonb(notes),
-             s["created_by"], Jsonb(look), s["id"], n, post_id, n / 1000))
+             s["created_by"], Jsonb(look), s["id"], n, post_id, Jsonb(music_mod.choice(song)) if song else None, n / 1000))
     await conn.execute("UPDATE video_series SET status='producing', progress=0 WHERE id=%s", (s["id"],))
 
 

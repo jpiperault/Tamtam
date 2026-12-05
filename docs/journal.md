@@ -1,5 +1,21 @@
 # Journal
 
+## 1.22.0 — 5 décembre 2026
+
+- **Musique dans les vidéos d'une série**, comme pour une vidéo promo : chaque vidéo courte reçoit un morceau de la
+  bibliothèque (un différent par vidéo quand c'est possible, selon le thème). Avant, seules les vidéos promo en
+  avaient. Deux cases dans « L'apparence » : **Ajouter une musique** et **Garder le son des vidéos** (la musique
+  baisse quand on entend le jeu). Bouton **Mes musiques** pour ajouter des morceaux sans quitter la page.
+- Sur la page d'une série, **Musique** sous chaque vidéo prête (post encore en brouillon) : changer de morceau, de
+  volume ou de début, ou l'enlever, puis **Refaire la vidéo**. La nouvelle vidéo remplace l'ancienne dans le post.
+- Le crédit CC BY et la mention TikTok « musique IA » sont ajoutés comme pour une vidéo promo.
+- Technique : `music` et `sound` dans `POST /projects/{id}/series` (vrais par défaut, y compris depuis l'appli
+  Android), `music` dans chaque élément de `items`. Les séries créées avant gardent leurs vidéos sans musique.
+
+Vérifié : 117 tests, 11 contrôles dans le navigateur : cases et bouton « Mes musiques », musique posée
+automatiquement sur une vraie série, musique enlevée puis vidéo refaite (environ 4 min), téléphone, aucune erreur.
+**Pas encore vérifié** : écoute du résultat sur Hangar avec tes vrais morceaux, appli Android.
+
 ## 1.21.0 — 5 décembre 2026
 
 - **Plusieurs vidéos longues dans une même série** : ajoutez jusqu'à 5 vidéos (60 min en tout), envoyées ou prises

@@ -427,6 +427,10 @@ page.
    laisser valider les extraits** pour les revoir avant la fabrication.
 3. **L'apparence** : thème, format, logo et écran de fin, comme pour une vidéo promo. **Image entière** garde toute
    l'image d'une vidéo large, sur un fond flou ; **Remplir l'écran** la recadre sur l'action.
+   **Son**, comme pour une vidéo promo : **Ajouter une musique de ma bibliothèque à chaque vidéo** (coché au départ ;
+   un morceau différent par vidéo quand la bibliothèque en a plusieurs, choisi selon le thème) et **Garder le son des
+   vidéos** (coché : la musique baisse quand on entend le jeu ; décoché : seule la musique). **Mes musiques** ouvre la
+   bibliothèque pour ajouter ou composer des morceaux (voir « Ajouter de la musique à une vidéo »).
 4. **Les posts** : cochez les comptes. Avec **Programmer les posts automatiquement**, chaque post est programmé quand
    toutes les vidéos sont prêtes : à l'heure choisie, un tous les jours (ou tous les 2, 3 ou 7 jours), à partir de la
    date choisie. Pour TikTok, choisissez qui peut voir les vidéos (TikTok l'exige).
@@ -440,7 +444,11 @@ Ensuite :
   indique la vidéo d'où il vient (modifiable). Changez le début, la fin, le texte
   affiché ou le texte du post, retirez ou ajoutez un extrait, puis **Fabriquer les vidéos**.
 - Les vidéos se fabriquent l'une après l'autre (deux à cinq minutes chacune) et chacune est ajoutée à son post. Le
-  son de la vidéo d'origine est gardé.
+  crédit d'une musique CC BY est ajouté au texte du post, et la mention TikTok pour une musique composée par Claude,
+  comme pour une vidéo promo.
+- **Changer la musique d'une vidéo** : sous chaque vidéo prête dont le post est encore un brouillon, **Musique** permet
+  de choisir un autre morceau (ou aucun), son volume et son début, puis **Refaire la vidéo**. Une fois le post
+  programmé, ce n'est plus possible : remettez-le d'abord en brouillon.
 - Chaque post reste un post normal : **Le post** l'ouvre pour le modifier, le programmer autrement ou le supprimer.
   Sans programmation automatique, **Programmer les posts** le fait en un clic quand les vidéos sont prêtes.
 - Retirer une série garde ses vidéos et ses posts. Les vidéos longues restent dans la médiathèque : supprimez-les quand vous

@@ -12,7 +12,7 @@ import pytest
 from test_api import URL, accounts, client, login, ok, png_bytes, project  # noqa: F401 - fixtures partagées
 from tamtam import ai
 from tamtam.api import series as series_api
-from tamtam.video import clips, runner, scenario as sc, series as se
+from tamtam.video import clips, music as music_mod, runner, scenario as sc, series as se
 
 PARIS = ZoneInfo("Europe/Paris")
 
@@ -226,8 +226,23 @@ def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     post = ok(client.get(f"/api/v1/posts/{s['items'][0]['post']['id']}"))
     assert [x["kind"] for x in post["media"]] == ["video"]      # la vidéo a été ajoutée à son post
 
-    # Extraits validés à la main avant la fabrication.
-    s2 = ok(client.post(surl, json={**body, "review": True, "schedule": {"enabled": False}}), 201)
+    assert all(i["music"] is None for i in s["items"])      # bibliothèque vide : seulement le son de la vidéo
+
+    # Extraits validés à la main avant la fabrication, avec une musique de la bibliothèque et sans le son de la vidéo.
+    async def sql(q, *args):
+        async with app.state.pool.connection() as conn:
+            cur = await conn.execute(q, args)
+            row = await cur.fetchone() if cur.description else None
+            await conn.commit()
+            return row
+
+    music_mod.path_for(app.state.settings.data_dir, "serie").parent.mkdir(parents=True, exist_ok=True)
+    music_mod.path_for(app.state.settings.data_dir, "serie").write_bytes(b"son")
+    track = client.portal.call(sql, "INSERT INTO music(token, title, author, license, source_url, mood, duration_s, size) "
+                                    "VALUES ('serie','Nuit','Ada','by','https://exemple.test/nuit','energique',30,3) "
+                                    "RETURNING id")
+    s2 = ok(client.post(surl, json={**body, "review": True, "sound": False, "schedule": {"enabled": False}}), 201)
+    assert s2["settings"]["music"] and not s2["settings"]["sound"]
     client.portal.call(analyse)
     s2 = ok(client.get(f"/api/v1/series/{s2['id']}"))
     assert s2["status"] == "review" and not s2["items"]
@@ -236,11 +251,24 @@ def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     assert len(s2["clips"]) == 1 and s2["clips"][0]["hook"] == "Mon texte"
     s2 = ok(client.post(f"/api/v1/series/{s2['id']}/produce"), 202)
     assert s2["status"] == "producing" and len(s2["items"]) == 1
+    assert s2["items"][0]["music"]["id"] == track["id"]
+    v2 = next(v for v in ok(client.get(f"/api/v1/projects/{pid}/videos")) if v["id"] == s2["items"][0]["video_id"])
+    assert not v2["scenario"]["scenes"][0]["sound"]
     assert client.post(f"/api/v1/series/{s2['id']}/produce").status_code == 409
     assert client.put(f"/api/v1/series/{s2['id']}/clips", json={"clips": edited}).status_code == 409
     client.portal.call(render_all)
     s2 = ok(client.get(f"/api/v1/series/{s2['id']}"))
     assert s2["status"] == "done" and s2["items"][0]["post"]["status"] == "draft"      # pas de programmation demandée
+    assert "« Nuit » de Ada" in ok(client.get(f"/api/v1/posts/{s2['items'][0]['post']['id']}"))["body"]   # crédit CC BY
+    # Musique enlevée pour une vidéo, puis vidéo refaite pour son post.
+    vid = s2["items"][0]["video_id"]
+    assert ok(client.put(f"/api/v1/videos/{vid}/music", json={}))["music"] is None
+    s2 = ok(client.get(f"/api/v1/series/{s2['id']}"))
+    assert s2["items"][0]["status"] == "draft" and s2["items"][0]["music"] is None and s2["status"] == "done"
+    ok(client.post(f"/api/v1/videos/{vid}/render", json={"post_id": s2["items"][0]["post"]["id"]}), 202)
+    client.portal.call(render_all)
+    s2 = ok(client.get(f"/api/v1/series/{s2['id']}"))
+    assert s2["items"][0]["status"] == "done" and s2["status"] == "done" and s2["items"][0]["post"]["status"] == "draft"
     s2 = ok(client.post(f"/api/v1/series/{s2['id']}/schedule"))
     assert s2["items"][0]["post"]["status"] == "scheduled", s2["schedule_note"]
 

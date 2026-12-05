@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { useApp } from "../App.jsx";
 import { DEFAULT_CTA, VIDEO_LANGS, fmtDateTime, withLanguage } from "../rules.js";
 import { Chip, Icon, Loading, Net, POST_STATUS, useLoad, useRun } from "../ui.jsx";
+import { MusicDialog, MusicPicker } from "./Music.jsx";
 
 // Vidéo longue découpée en vidéos courtes, chacune avec son post : tout se fait en arrière-plan.
 
@@ -55,9 +56,12 @@ function NewSeries({ project, onCreated }) {
   const lib = useLoad(() => api.get(`/projects/${projectId}/media`), [projectId]);
   const accs = useLoad(() => api.get(`/projects/${projectId}/accounts`).catch(() => []), [projectId]);
   const status = useLoad(() => api.get("/videos/status"), []);
+  const songs = useLoad(() => api.get("/music").catch(() => null), []);
+  const [library, setLibrary] = useState(false);
+  const closeLibrary = useCallback(() => setLibrary(false), []);
   const fileRef = useRef(null);
   const [sending, setSending] = useState(null);
-  const [f, setF] = useState({ media_ids: [], mode: "claude", tone: "", count: 0, min_s: 12, max_s: 25, review: false, end_screen: true,
+  const [f, setF] = useState({ media_ids: [], mode: "claude", tone: "", count: 0, min_s: 12, max_s: 25, review: false, end_screen: true, music: true, sound: true,
     cta: DEFAULT_CTA.en, language: "en", fit: "auto", instructions: "", theme: "", format: "", logo_id: null, account_ids: [],
     tiktok: { privacy_level: "", allow_comment: true, allow_duet: false, allow_stitch: false }, youtube_privacy: "public",
     schedule: { enabled: true, start: tomorrow(), hour: "18:00", every_days: 1 } });
@@ -136,6 +140,14 @@ function NewSeries({ project, onCreated }) {
         </div>
         <label className="check small"><input type="checkbox" checked={f.end_screen} onChange={(e) => set({ end_screen: e.target.checked })} /><span>Écran de fin avec un appel à l'action</span></label>
         {f.end_screen && <label className="field">Appel à l'action<input className="input" maxLength={60} value={f.cta} onChange={(e) => set({ cta: e.target.value })} /></label>}
+        <div className="row" style={{ gap: 8, marginTop: 6 }}><span className="label grow">Son</span>
+          {songs.data && <button type="button" id="series-songs" className="btn small" onClick={() => setLibrary(true)}><Icon name="folder" size={14} />Mes musiques ({songs.data.tracks.length})</button>}</div>
+        {songs.data?.tracks?.length > 0 && <label className="check small"><input id="series-music" type="checkbox" checked={f.music} onChange={(e) => set({ music: e.target.checked })} /><span>Ajouter une musique de ma bibliothèque à chaque vidéo</span></label>}
+        <label className="check small"><input id="series-sound" type="checkbox" checked={f.sound} onChange={(e) => set({ sound: e.target.checked })} /><span>Garder le son des vidéos</span></label>
+        <span className="small muted">{songs.data && !songs.data.tracks?.length && f.sound ? <>Votre bibliothèque n'a aucun morceau : seul le son des vidéos sera gardé. Ajoutez des morceaux, ou demandez à Claude d'en composer.</>
+          : f.music && songs.data?.tracks?.length && f.sound ? "La musique baisse quand on entend le son de la vidéo. Vous pourrez la changer ou l'enlever pour chaque vidéo."
+          : f.music && songs.data?.tracks?.length ? "Seule la musique sera entendue. Vous pourrez la changer ou l'enlever pour chaque vidéo." : !f.sound ? "Les vidéos seront muettes." : ""}</span>
+        {library && <MusicDialog lib={songs.data} onChange={songs.reload} onClose={closeLibrary} />}
       </div>
       <div className="field"><span className="label">4. Les posts</span>
         {accounts.length === 0 ? <span className="small muted">Aucun compte connecté : les posts resteront des brouillons. <a href="#/comptes">Connecter un compte</a></span> : (
@@ -247,8 +259,10 @@ function ClipsEditor({ s, onSaved }) {
 function Detail({ id, onBack }) {
   const run = useRun();
   const { data: s, error, reload } = useLoad(() => api.get(`/series/${id}`), [id]);
+  const lib = useLoad(() => api.get("/music").catch(() => null), []).data;
   useEffect(() => {
-    const t = setInterval(() => { if (!document.hidden && s && active(s)) reload(); }, 4000);
+    const busy = s && (active(s) || s.items.some((i) => ["queued", "rendering"].includes(i.status)));
+    const t = setInterval(() => { if (!document.hidden && busy) reload(); }, 4000);
     return () => clearInterval(t);
   }, [s, reload]);
   if (!s) return <Loading error={error} />;
@@ -300,6 +314,14 @@ function Detail({ id, onBack }) {
                 {ps && <Chip tone={ps[0]}>{ps[1]}{i.post.scheduled_at && i.post.status !== "draft" ? ` · ${fmtDateTime(i.post.scheduled_at)}` : ""}</Chip>}
               </div>
               {(i.error || i.attach_note) && <span className="small muted">{i.error || i.attach_note}</span>}
+              {lib && !active(s) && ["done", "error", "draft"].includes(i.status) && i.post?.status === "draft" && (
+                <details className="series-music"><summary className="small">Musique{i.music ? ` : ${i.music.title}` : " : aucune"}</summary>
+                  <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+                    <MusicPicker v={{ id: i.video_id, music: i.music }} lib={lib} onChange={reload} />
+                    {i.status === "draft" && <button type="button" className="btn small primary" style={{ alignSelf: "flex-start" }}
+                      onClick={() => act(() => api.post(`/videos/${i.video_id}/render`, { post_id: i.post.id }), "Vidéo remise en fabrication")}>
+                      <Icon name="refresh" size={14} />Refaire la vidéo avec cette musique</button>}
+                  </div></details>)}
             </div>
             <div className="row" style={{ justifyContent: "flex-end" }}>{i.post && <a className="btn small" href={`#/nouveau/${i.post.id}`}><Icon name="edit" size={14} />Le post</a>}</div>
           </div>
