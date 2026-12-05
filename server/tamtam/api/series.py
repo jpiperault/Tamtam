@@ -1,0 +1,604 @@
+"""Vidéo longue découpée en vidéos courtes, chacune avec son post (« séries »).
+
+Tout se fait en arrière-plan : l'analyse et le choix des extraits ici (une série à la fois), la fabrication des vidéos
+dans la file habituelle (video/runner.py), qui ajoute chaque vidéo à son post. Quand toutes les vidéos sont prêtes,
+les posts sont programmés si l'utilisateur l'a demandé en créant la série.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import secrets
+import shutil
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, Field, ValidationError
+
+from .. import ai, log, media as media_mod
+from ..video import clips, look as look_mod, runner, scenario as sc, series as se
+from ..video.look import Look
+from .ai import _settings, _used_today
+from .common import current_user, fetchall, fetchone, get_conn, project_or_404
+from .posts import PostIn, TikTokOptions, YouTubeOptions, _needs_review, _validate, _write, insert_post
+from .projects import MEDIA_COLS, MINE, check_look, media_out
+
+router = APIRouter()
+_log = log.get("api.series")
+CHUNK = 8 * 1024 * 1024          # taille d'un morceau d'envoi
+UPLOAD_DAYS = 2                  # un envoi pas terminé est effacé après ce délai
+MAX_ACTIVE = 5                   # séries en attente ou en analyse, pour toute l'équipe
+TICK_S = 3
+COLS = ("id, project_id, media_id, title, settings, status, progress, error, note, source, clips, schedule_note, "
+        "created_at")
+
+
+# --- Envoi par morceaux
+
+def uploads_dir(data_dir: str) -> Path:
+    d = Path(data_dir) / "uploads"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+class UploadIn(BaseModel):
+    filename: str = Field(default="", max_length=200)
+    size: int = Field(gt=0)
+
+
+def _upload_out(u: dict) -> dict:
+    return {"id": u["id"], "filename": u["filename"], "size": u["size"], "received": u["received"], "chunk": CHUNK}
+
+
+async def _upload(conn, upload_id: int) -> dict:
+    u = await fetchone(conn, "SELECT * FROM uploads WHERE id=%s FOR UPDATE", (upload_id,))
+    if not u:
+        raise HTTPException(404, "envoi introuvable : recommencez-le")
+    return u
+
+
+@router.post("/projects/{project_id}/uploads", status_code=201)
+async def start_upload(project_id: int, body: UploadIn, request: Request, user=Depends(current_user),
+                       conn=Depends(get_conn)):
+    """Prépare l'envoi d'une vidéo longue. Le fichier arrive ensuite par morceaux de 8 Mo (reprise possible)."""
+    await project_or_404(conn, project_id)
+    s = request.app.state.settings
+    if body.size > s.long_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"vidéo trop volumineuse ({s.long_upload_mb} Mo au plus) : exportez-la en 1080p ou "
+                                 "720p")
+    folder = uploads_dir(s.data_dir)
+    if shutil.disk_usage(folder).free < body.size * 2 + 1024 ** 3:      # le fichier, puis la vidéo finale
+        raise HTTPException(507, "plus assez de place sur le disque de Tamtam : supprimez des vidéos de la médiathèque")
+    token = secrets.token_urlsafe(16)
+    (folder / f"{token}.part").touch()
+    u = await fetchone(conn, "INSERT INTO uploads(project_id, token, filename, size, created_by) VALUES (%s,%s,%s,%s,%s) "
+                             "RETURNING *", (project_id, token, body.filename.strip()[:200], body.size, user["id"]))
+    await conn.commit()
+    return _upload_out(u)
+
+
+@router.get("/uploads/{upload_id}")
+async def get_upload(upload_id: int, user=Depends(current_user), conn=Depends(get_conn)):
+    u = await fetchone(conn, "SELECT * FROM uploads WHERE id=%s", (upload_id,))
+    if not u:
+        raise HTTPException(404, "envoi introuvable : recommencez-le")
+    return _upload_out(u)
+
+
+@router.put("/uploads/{upload_id}/data")
+async def put_chunk(upload_id: int, offset: int, request: Request, user=Depends(current_user), conn=Depends(get_conn)):
+    """Un morceau, à la suite de ce qui est déjà reçu. 409 avec la position attendue sinon."""
+    data = bytearray()
+    async for part in request.stream():      # lu avant de verrouiller l'envoi : le réseau peut être lent
+        data += part
+        if len(data) > CHUNK:
+            raise HTTPException(413, "morceau trop gros")
+    u = await _upload(conn, upload_id)
+    if offset != u["received"]:
+        raise HTTPException(409, f"position attendue : {u['received']}")
+    path = uploads_dir(request.app.state.settings.data_dir) / f"{u['token']}.part"
+    if not data or u["received"] + len(data) > u["size"]:
+        raise HTTPException(422, "morceau vide ou au-delà de la taille annoncée")
+
+    def write() -> None:
+        with open(path, "r+b" if path.exists() else "wb") as f:
+            f.seek(offset)
+            f.write(data)
+            f.truncate()
+
+    await asyncio.to_thread(write)
+    u = await fetchone(conn, "UPDATE uploads SET received=%s WHERE id=%s RETURNING *", (offset + len(data), upload_id))
+    await conn.commit()
+    return _upload_out(u)
+
+
+@router.post("/uploads/{upload_id}/finish", status_code=201)
+async def finish_upload(upload_id: int, request: Request, user=Depends(current_user), conn=Depends(get_conn)):
+    """Fichier complet : il devient une vidéo de la médiathèque."""
+    u = await _upload(conn, upload_id)
+    if u["received"] != u["size"]:
+        raise HTTPException(409, f"envoi incomplet : {u['received']} octets reçus sur {u['size']}")
+    data_dir = request.app.state.settings.data_dir
+    path = uploads_dir(data_dir) / f"{u['token']}.part"
+    with open(path, "rb") as f:
+        if not media_mod._is_video(f.read(16)):
+            raise HTTPException(422, "ce fichier n'est pas une vidéo MP4 ou MOV")
+    try:
+        await asyncio.to_thread(clips.probe, path)
+        info = await asyncio.to_thread(media_mod.store, path, data_dir, True)
+    except (clips.ClipError, media_mod.MediaError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    row = await fetchone(conn, f"INSERT INTO media(project_id, token, ext, filename, mime, kind, size, width, height, "
+                               f"duration_s, created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {MEDIA_COLS}",
+                         (u["project_id"], info["token"], info["ext"], u["filename"], info["mime"], info["kind"],
+                          info["size"], info["width"], info["height"], info.get("duration_s"), user["id"]))
+    await conn.execute("DELETE FROM uploads WHERE id=%s", (upload_id,))
+    await conn.commit()
+    return media_out(row)
+
+
+@router.delete("/uploads/{upload_id}")
+async def cancel_upload(upload_id: int, request: Request, user=Depends(current_user), conn=Depends(get_conn)):
+    u = await _upload(conn, upload_id)
+    await conn.execute("DELETE FROM uploads WHERE id=%s", (upload_id,))
+    await conn.commit()
+    with contextlib.suppress(FileNotFoundError):
+        (uploads_dir(request.app.state.settings.data_dir) / f"{u['token']}.part").unlink()
+    return {"ok": True}
+
+
+async def clean_uploads(pool, data_dir: str) -> None:
+    """Au démarrage : efface les envois abandonnés depuis plus de UPLOAD_DAYS jours, et les fichiers orphelins."""
+    async with pool.connection() as conn:
+        await conn.execute("DELETE FROM uploads WHERE created_at < now() - make_interval(days => %s)", (UPLOAD_DAYS,))
+        cur = await conn.execute("SELECT token FROM uploads")
+        keep = {r["token"] for r in await cur.fetchall()}
+        await conn.commit()
+    for f in uploads_dir(data_dir).glob("*.part"):
+        if f.stem not in keep:
+            f.unlink(missing_ok=True)
+
+
+# --- Séries
+
+class ScheduleIn(BaseModel):
+    enabled: bool = False                       # programmer les posts quand toutes les vidéos sont prêtes
+    start: date | None = None                   # premier jour (par défaut : demain)
+    hour: str = Field(default="18:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    every_days: int = Field(default=1, ge=1, le=14)
+
+
+class SeriesIn(BaseModel):
+    media_id: int
+    mode: str = Field(default="claude", pattern="^(claude|auto)$")   # auto : passages repérés sans Claude
+    count: int = Field(default=0, ge=0, le=se.MAX_CLIPS)             # 0 : Claude décide (3 à 8)
+    min_s: int = Field(default=12, ge=se.MIN_CLIP, le=se.MAX_CLIP)
+    max_s: int = Field(default=25, ge=se.MIN_CLIP, le=se.MAX_CLIP)
+    review: bool = False                        # valider les extraits avant de fabriquer
+    end_screen: bool = True                     # écran de fin avec l'appel à l'action
+    cta: str = Field(default="Téléchargez l'appli", max_length=60)
+    fit: str = Field(default="auto", pattern="^(auto|remplir)$")      # remplir : recadrer une vidéo large
+    instructions: str = Field(default="", max_length=2000)
+    theme: str = ""                              # vide : thème par défaut du projet ; « mien » : Mon thème
+    format: str = Field(default="", pattern="^(|carre|paysage)$")
+    logo_id: int | None = None
+    account_ids: list[int] = Field(default_factory=list, max_length=20)
+    tiktok: TikTokOptions = Field(default_factory=TikTokOptions)    # mêmes réglages pour chaque post
+    youtube_privacy: str = Field(default="public", pattern="^(public|unlisted|private)$")
+    schedule: ScheduleIn = Field(default_factory=ScheduleIn)
+
+
+def _platforms(accounts: list[dict]) -> list[str]:
+    return [p for p in ai.PLATFORMS if p in {a["platform"] for a in accounts}]
+
+
+async def _series(conn, series_id: int, lock: bool = False) -> dict:
+    s = await fetchone(conn, f"SELECT {COLS}, created_by FROM video_series WHERE id=%s" + (" FOR UPDATE" if lock else ""),
+                       (series_id,))
+    if not s:
+        raise HTTPException(404, "série introuvable")
+    return s
+
+
+async def series_out(conn, s: dict) -> dict:
+    videos = await fetchall(conn, "SELECT v.id, v.clip, v.status, v.progress, v.error, v.attach_note, v.post_id, "
+                                  "v.scenario->>'title' AS title, m.token, m.ext, m.id AS result_id FROM videos v "
+                                  "LEFT JOIN media m ON m.id=v.result_id WHERE v.series_id=%s ORDER BY v.clip, v.id",
+                            (s["id"],))
+    posts = {p["id"]: p for p in await fetchall(conn, "SELECT id, status, scheduled_at, body FROM posts WHERE series_id=%s",
+                                                (s["id"],))}
+    long = await fetchone(conn, f"SELECT {MEDIA_COLS} FROM media WHERE id=%s", (s["media_id"],)) if s["media_id"] else None
+    items = []
+    for v in videos:
+        p = posts.get(v["post_id"])
+        items.append({"video_id": v["id"], "clip": v["clip"], "title": v["title"], "status": v["status"],
+                      "progress": v["progress"], "error": v["error"], "attach_note": v["attach_note"],
+                      "url": f"/m/{v['token']}{v['ext']}" if v["token"] else "", "result_id": v["result_id"],
+                      "post": {"id": p["id"], "status": p["status"], "scheduled_at": p["scheduled_at"],
+                               "excerpt": p["body"][:160]} if p else None})
+    out = {k: s[k] for k in COLS.split(", ")}
+    if out["status"] == "producing" and not any(i["status"] in ("queued", "rendering") for i in items):
+        out["status"] = "done"      # vidéos supprimées pendant la fabrication : plus rien n'attend
+    return {**out, "video": media_out(long) if long else None, "items": items}
+
+
+async def _active(conn) -> int:
+    return (await fetchone(conn, "SELECT count(*)::int AS n FROM video_series WHERE status IN ('queued','analysing')"))["n"]
+
+
+@router.post("/projects/{project_id}/series", status_code=201)
+async def create_series(project_id: int, body: SeriesIn, request: Request, user=Depends(current_user),
+                        conn=Depends(get_conn)):
+    """Met la série en file : l'analyse et le choix des extraits se font en arrière-plan."""
+    state = request.app.state
+    if reason := runner.unavailable():
+        raise HTTPException(409, reason)
+    project = await project_or_404(conn, project_id)
+    if body.min_s > body.max_s:
+        raise HTTPException(422, "la durée minimale d'un extrait dépasse la durée maximale")
+    m = await fetchone(conn, "SELECT * FROM media WHERE id=%s AND project_id=%s", (body.media_id, project_id))
+    if not m or m["kind"] != "video":
+        raise HTTPException(422, "choisissez une vidéo de la médiathèque du projet")
+    if m["duration_s"] and not se.MIN_LONG_S <= float(m["duration_s"]) <= se.MAX_LONG_S:
+        raise HTTPException(422, f"la vidéo doit durer entre {se.MIN_LONG_S // 60} et {se.MAX_LONG_S // 60} min")
+    if body.logo_id and not await fetchone(conn, "SELECT 1 FROM media WHERE id=%s AND project_id=%s AND kind='image'",
+                                           (body.logo_id, project_id)):
+        raise HTTPException(422, "le logo doit être une image du projet")
+    if body.theme and body.theme not in (MINE, *look_mod.THEMES):
+        raise HTTPException(422, "thème inconnu")
+    if (body.theme or project["video_theme"]) == MINE and not project["my_look"]:
+        raise HTTPException(422, "ce projet n'a pas encore de « Mon thème »")
+    accounts = []
+    if body.account_ids:
+        accounts = await fetchall(conn, "SELECT id, platform FROM social_accounts WHERE project_id=%s AND id = ANY(%s)",
+                                  (project_id, body.account_ids))
+        if len(accounts) != len(set(body.account_ids)):
+            raise HTTPException(422, "un des comptes choisis n'appartient pas à ce projet")
+    if body.schedule.enabled and not accounts:
+        raise HTTPException(422, "choisissez les comptes où publier, ou décochez la programmation")
+    if body.mode == "claude":
+        s = await _settings(conn)
+        if not s["api_key_enc"] and not state.settings.simulation:
+            raise HTTPException(409, "Claude n'est pas configuré : un administrateur doit saisir la clé API dans "
+                                     "Administration, ou choisissez le repérage automatique")
+        if not project["description"].strip():
+            raise HTTPException(422, "ajoutez d'abord une présentation au projet (page Projets) : Claude s'appuie "
+                                     "dessus pour écrire les posts")
+        if s["api_key_enc"] and await _used_today(conn) >= s["daily_limit"]:
+            raise HTTPException(429, f"limite de {s['daily_limit']} rédactions par jour atteinte (réglable dans "
+                                     "Administration)")
+    await conn.execute("SELECT pg_advisory_xact_lock(hashtext('tamtam-series'))")
+    if await _active(conn) >= MAX_ACTIVE:
+        raise HTTPException(429, f"{MAX_ACTIVE} vidéos longues sont déjà en analyse : réessayez plus tard")
+    settings = body.model_dump(mode="json")
+    if not settings["schedule"]["start"]:
+        settings["schedule"]["start"] = (date.today() + timedelta(days=1)).isoformat()
+    s = await fetchone(conn, f"INSERT INTO video_series(project_id, media_id, title, settings, created_by) "
+                             f"VALUES (%s,%s,%s,%s,%s) RETURNING {COLS}, created_by",
+                       (project_id, body.media_id, (m["filename"] or "Vidéo longue")[:200], Jsonb(settings), user["id"]))
+    await conn.commit()
+    return await series_out(conn, s)
+
+
+@router.get("/projects/{project_id}/series")
+async def list_series(project_id: int, user=Depends(current_user), conn=Depends(get_conn)):
+    await project_or_404(conn, project_id)
+    rows = await fetchall(conn, f"SELECT {COLS}, created_by FROM video_series WHERE project_id=%s "
+                                "ORDER BY created_at DESC, id DESC LIMIT 30", (project_id,))
+    return [await series_out(conn, r) for r in rows]
+
+
+@router.get("/series/{series_id}")
+async def get_series(series_id: int, user=Depends(current_user), conn=Depends(get_conn)):
+    return await series_out(conn, await _series(conn, series_id))
+
+
+class ClipsIn(BaseModel):
+    clips: list[se.Clip] = Field(min_length=1, max_length=se.MAX_CLIPS)
+
+
+@router.put("/series/{series_id}/clips")
+async def set_clips(series_id: int, body: ClipsIn, user=Depends(current_user), conn=Depends(get_conn)):
+    """Extraits modifiés avant la fabrication (déplacés, supprimés, ajoutés, textes revus)."""
+    s = await _series(conn, series_id, lock=True)
+    if s["status"] != "review":
+        raise HTTPException(409, "les extraits ne se modifient qu'avant la fabrication")
+    an = await fetchone(conn, "SELECT analysis FROM video_series WHERE id=%s", (series_id,))
+    got, notes = se.clean_clips(body.clips, an["analysis"], s["settings"]["min_s"], s["settings"]["max_s"], 0)
+    if not got:
+        raise HTTPException(422, " ".join(notes) or "aucun extrait utilisable")
+    s = await fetchone(conn, f"UPDATE video_series SET clips=%s WHERE id=%s RETURNING {COLS}, created_by",
+                       (Jsonb([c.model_dump() for c in got]), series_id))
+    await conn.commit()
+    return {**await series_out(conn, s), "notes": notes}
+
+
+@router.post("/series/{series_id}/produce", status_code=202)
+async def produce_series(series_id: int, request: Request, user=Depends(current_user), conn=Depends(get_conn)):
+    """Fabrique les vidéos des extraits validés, chacune avec son post brouillon."""
+    s = await _series(conn, series_id, lock=True)
+    if s["status"] != "review":
+        raise HTTPException(409, "cette série n'attend pas de validation")
+    try:
+        await produce(conn, s)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    await conn.commit()
+    return await series_out(conn, await _series(conn, series_id))
+
+
+@router.post("/series/{series_id}/schedule")
+async def schedule_now(series_id: int, request: Request, user=Depends(current_user), conn=Depends(get_conn)):
+    """Programme les posts prêts de la série, aux dates prévues (ou à partir de demain si elles sont passées)."""
+    s = await _series(conn, series_id, lock=True)
+    if not s["settings"]["account_ids"]:
+        raise HTTPException(422, "cette série n'a pas de comptes où publier : programmez les posts un par un")
+    note = await schedule(conn, s, user, request.app.state.settings.timezone)
+    await conn.commit()
+    return {**await series_out(conn, await _series(conn, series_id)), "schedule_note": note}
+
+
+@router.post("/series/{series_id}/retry", status_code=202)
+async def retry_series(series_id: int, user=Depends(current_user), conn=Depends(get_conn)):
+    s = await _series(conn, series_id, lock=True)
+    if s["status"] != "error":
+        raise HTTPException(409, "seule une série en échec peut être relancée")
+    await conn.execute("UPDATE video_series SET status='queued', error='', progress=0, queued_at=now() WHERE id=%s",
+                       (series_id,))
+    await conn.commit()
+    return await series_out(conn, await _series(conn, series_id))
+
+
+@router.delete("/series/{series_id}")
+async def delete_series(series_id: int, user=Depends(current_user), conn=Depends(get_conn)):
+    """Retire la série. Ses vidéos et ses posts restent (modifiables et supprimables un par un)."""
+    s = await _series(conn, series_id, lock=True)
+    if s["status"] == "analysing":
+        raise HTTPException(409, "analyse en cours : attendez la fin")
+    await conn.execute("DELETE FROM video_series WHERE id=%s", (series_id,))
+    await conn.commit()
+    return {"ok": True}
+
+
+# --- Fabrication et programmation
+
+async def _look(conn, project: dict, st: dict) -> dict:
+    theme = st["theme"] or project["video_theme"] or ""
+    if theme == MINE and project["my_look"]:
+        look = Look(**project["my_look"]).model_dump()
+    else:
+        look = Look(theme=theme if theme in look_mod.THEMES else "punch").model_dump()
+    if st["format"]:
+        look["format"] = st["format"]
+    if st["logo_id"] and not look.get("badge"):
+        look["badge"] = "droite"
+    await check_look(conn, project["id"], look)
+    return look
+
+
+async def produce(conn, s: dict) -> None:
+    """Dans la transaction de l'appelant : une vidéo et un post brouillon par extrait, vidéos mises en file."""
+    st, project = s["settings"], await project_or_404(conn, s["project_id"])
+    m = await fetchone(conn, "SELECT * FROM media WHERE id=%s AND project_id=%s FOR KEY SHARE",
+                       (s["media_id"], s["project_id"]))
+    if not m:
+        raise ValueError("la vidéo longue a été supprimée de la médiathèque")
+    an = (await fetchone(conn, "SELECT analysis FROM video_series WHERE id=%s", (s["id"],)))["analysis"]
+    key = f"m{m['id']}"
+    media = {key: {"media_id": m["id"], "kind": "video", "name": m["filename"][:120],
+                   **{k: an[k] for k in ("width", "height", "duration", "has_audio")}}}
+    look = await _look(conn, project, st)
+    accounts = await fetchall(conn, "SELECT id, platform FROM social_accounts WHERE project_id=%s AND id = ANY(%s)",
+                              (s["project_id"], st["account_ids"]))
+    tiktok = TikTokOptions(**st["tiktok"])
+    for n, raw in enumerate(s["clips"]):
+        c = se.Clip(**raw)
+        x, notes = sc.clean(se.scenario_for(c, key, an["has_audio"], st["end_screen"], st["cta"], st["fit"]), media)
+        body = PostIn(project_id=s["project_id"], body=c.common, account_ids=[a["id"] for a in accounts],
+                      overrides={str(a["id"]): c.versions[a["platform"]] for a in accounts
+                                 if c.versions.get(a["platform"]) and c.versions[a["platform"]] != c.common},
+                      tiktok={str(a["id"]): tiktok for a in accounts if a["platform"] == "tiktok"},
+                      youtube={str(a["id"]): YouTubeOptions(title=(c.title or c.hook)[:100], privacy=st["youtube_privacy"])
+                               for a in accounts if a["platform"] == "youtube"})
+        post_id = await insert_post(conn, body, s["created_by"], "draft", None)
+        await _write(conn, post_id, body, accounts, [])
+        await conn.execute("UPDATE posts SET series_id=%s WHERE id=%s", (s["id"], post_id))
+        await conn.execute(
+            "INSERT INTO videos(project_id, scenario, media, logo_id, source, notes, created_by, look, series_id, clip, "
+            "post_id, status, queued_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued', now() + make_interval(secs => %s))",
+            (s["project_id"], Jsonb(x.model_dump()), Jsonb(media), st["logo_id"], s["source"] or "série", Jsonb(notes),
+             s["created_by"], Jsonb(look), s["id"], n, post_id, n / 1000))
+    await conn.execute("UPDATE video_series SET status='producing', progress=0 WHERE id=%s", (s["id"],))
+
+
+async def _post_in(conn, post: dict, when: datetime) -> PostIn:
+    """Le post tel qu'il est enregistré, pour le contrôler comme un post programmé depuis l'écran de rédaction."""
+    targets = await fetchall(conn, "SELECT social_account_id, platform, body_override, options FROM post_targets "
+                                   "WHERE post_id=%s AND social_account_id IS NOT NULL", (post["id"],))
+    media = await fetchall(conn, "SELECT media_id FROM post_media WHERE post_id=%s ORDER BY position", (post["id"],))
+    return PostIn(project_id=post["project_id"], body=post["body"], account_ids=[t["social_account_id"] for t in targets],
+                  overrides={str(t["social_account_id"]): t["body_override"] for t in targets if t["body_override"] is not None},
+                  media_ids=[x["media_id"] for x in media], link_url=post["link_url"], campaign=post["campaign"],
+                  tiktok={str(t["social_account_id"]): TikTokOptions(**(t["options"] or {})) for t in targets
+                          if t["platform"] == "tiktok"},
+                  youtube={str(t["social_account_id"]): YouTubeOptions(**(t["options"] or {})) for t in targets
+                           if t["platform"] == "youtube"},
+                  mode="at", scheduled_at=when)
+
+
+async def schedule(conn, s: dict, user: dict, tz: str) -> str:
+    """Programme les brouillons de la série qui ont leur vidéo. Renvoie ce qui n'a pas pu l'être (texte vide sinon)."""
+    st = s["settings"]["schedule"]
+    rows = await fetchall(conn, "SELECT p.* FROM posts p JOIN videos v ON v.post_id=p.id AND v.series_id=%s "
+                                "WHERE p.series_id=%s ORDER BY v.clip FOR UPDATE OF p", (s["id"], s["id"]))
+    ready = []
+    problems = []
+    for p in rows:
+        if p["status"] != "draft":
+            continue
+        has_video = await fetchone(conn, "SELECT 1 FROM post_media pm JOIN media m ON m.id=pm.media_id "
+                                         "WHERE pm.post_id=%s AND m.kind='video'", (p["id"],))
+        if not has_video:
+            problems.append(f"Post {len(ready) + len(problems) + 1} : sa vidéo n'est pas prête ou pas ajoutée.")
+            continue
+        ready.append(p)
+    first = date.fromisoformat(st["start"]) if st.get("start") else date.today() + timedelta(days=1)
+    taken = await fetchall(conn, "SELECT scheduled_at FROM posts WHERE series_id=%s AND status IN "
+                                 "('scheduled','review','publishing','done') AND scheduled_at IS NOT NULL "
+                                 "ORDER BY scheduled_at DESC LIMIT 1", (s["id"],))
+    if taken:      # programmation reprise : à la suite des posts déjà programmés de la série
+        last = taken[0]["scheduled_at"].astimezone(timezone.utc)
+        first = max(first, (last + timedelta(days=st["every_days"])).date())
+    times = se.post_times(len(ready), first, st["hour"], st["every_days"], tz)
+    done = 0
+    for p, when in zip(ready, times):
+        body = await _post_in(conn, p, when)
+        try:
+            async with conn.transaction():
+                await _validate(conn, body, tz, p["id"])
+                status = "review" if await _needs_review(conn, user, body) else "scheduled"
+                await conn.execute("UPDATE posts SET status=%s, scheduled_at=%s, updated_at=now() WHERE id=%s",
+                                   (status, when, p["id"]))
+                await conn.execute("DELETE FROM post_tasks WHERE post_id=%s", (p["id"],))
+            done += 1
+        except HTTPException as exc:
+            problems.append(f"« {p['body'][:40].strip() or 'Post sans texte'} » : {exc.detail}")
+    note = (f"{done} post(s) programmé(s). " if done else "") + " ".join(problems)
+    await conn.execute("UPDATE video_series SET schedule_note=%s WHERE id=%s", (note.strip()[:2000], s["id"]))
+    return note.strip()
+
+
+async def after_render(app, series_id: int) -> None:
+    """Appelée par la file des vidéos après chaque rendu d'une série : termine la série, programme si demandé."""
+    async with app.state.pool.connection() as conn:
+        s = await fetchone(conn, f"SELECT {COLS}, created_by FROM video_series WHERE id=%s FOR UPDATE", (series_id,))
+        if not s or s["status"] != "producing":
+            await conn.commit()
+            return
+        left = await fetchone(conn, "SELECT count(*) FILTER (WHERE status IN ('queued','rendering'))::int AS busy, "
+                                    "count(*)::int AS n FROM videos WHERE series_id=%s", (series_id,))
+        progress = round(100 * (left["n"] - left["busy"]) / max(1, left["n"]))
+        if left["busy"]:
+            await conn.execute("UPDATE video_series SET progress=%s WHERE id=%s", (progress, series_id))
+            await conn.commit()
+            return
+        await conn.execute("UPDATE video_series SET status='done', progress=100 WHERE id=%s", (series_id,))
+        if s["settings"]["schedule"]["enabled"] and s["settings"]["account_ids"]:
+            user = await fetchone(conn, "SELECT * FROM users WHERE id=%s", (s["created_by"],))
+            if user:
+                try:
+                    await schedule(conn, s, user, app.state.settings.timezone)
+                except Exception:  # noqa: BLE001 - la série reste prête, la programmation se refait à la main
+                    _log.exception("série %s : programmation impossible", series_id)
+                    await conn.execute("UPDATE video_series SET schedule_note=%s WHERE id=%s",
+                                       ("Programmation automatique impossible : programmez la série depuis sa page.",
+                                        series_id))
+        await conn.commit()
+
+
+# --- Analyse en arrière-plan
+
+async def _set(app, series_id: int, **fields) -> None:
+    async with app.state.pool.connection() as conn:
+        sets = ", ".join(f"{k}=%s" for k in fields)
+        await conn.execute(f"UPDATE video_series SET {sets} WHERE id=%s",
+                           (*[Jsonb(v) if isinstance(v, (dict, list)) else v for v in fields.values()], series_id))
+        await conn.commit()
+
+
+async def reset_interrupted(pool) -> None:
+    async with pool.connection() as conn:
+        await conn.execute("UPDATE video_series SET status='error', error='analyse interrompue par un redémarrage : "
+                           "relancez-la' WHERE status='analysing'")
+        await conn.commit()
+
+
+async def analyse_one(app, s: dict) -> None:
+    state, st = app.state, s["settings"]
+    async with state.pool.connection() as conn:
+        project = await project_or_404(conn, s["project_id"])
+        m = await fetchone(conn, "SELECT * FROM media WHERE id=%s AND project_id=%s", (s["media_id"], s["project_id"]))
+        accounts = await fetchall(conn, "SELECT id, platform FROM social_accounts WHERE project_id=%s AND id = ANY(%s)",
+                                  (s["project_id"], st["account_ids"]))
+        ai_settings = await _settings(conn)
+        await conn.commit()
+    if not m:
+        raise ValueError("la vidéo longue a été supprimée de la médiathèque")
+    path = media_mod.path_for(state.settings.data_dir, m["token"], m["ext"])
+    async with runner.heavy:      # ffmpeg lit toute la vidéo : jamais en même temps qu'un rendu
+        an = await asyncio.to_thread(se.analyse, path)
+    await _set(app, s["id"], analysis=an, progress=40)
+    platforms = _platforms(accounts) or ["instagram"]
+    brief = {"name": project["name"], "description": project["description"], "count": st["count"],
+             "min_s": st["min_s"], "max_s": st["max_s"], "instructions": st["instructions"], "platforms": platforms}
+    real = st["mode"] == "claude" and bool(ai_settings["api_key_enc"])
+    note, source = "", "repérage automatique"
+    if real:
+        source = "Claude"
+        async with runner.heavy:
+            content = await asyncio.to_thread(se.build_content, path, an, brief)
+        await _set(app, s["id"], progress=60)
+        try:
+            got, note, used = await se.choose(state.vault.open(ai_settings["api_key_enc"]), ai_settings["model"],
+                                              content, brief)
+        except ai.AIError:
+            async with state.pool.connection() as conn:
+                await conn.execute("INSERT INTO ai_calls(user_id, project_id, model, ok) VALUES (%s,%s,%s,false)",
+                                   (s["created_by"], s["project_id"], ai_settings["model"]))
+                await conn.commit()
+            raise
+        async with state.pool.connection() as conn:
+            await conn.execute("INSERT INTO ai_calls(user_id, project_id, model, input_tokens, output_tokens) "
+                               "VALUES (%s,%s,%s,%s,%s)", (s["created_by"], s["project_id"], used["model"],
+                                                             used["input"], used["output"]))
+            await conn.commit()
+        _log.info("série %s : extraits choisis par Claude, %s+%s jetons", s["id"], used["input"], used["output"])
+    else:
+        got = se.offline(an, brief)
+        if st["mode"] == "claude":
+            source, note = "simulation", "Mode simulation : passages repérés automatiquement, Claude n'a pas été appelé."
+    chosen, notes = se.clean_clips(got, an, st["min_s"], st["max_s"], st["count"])
+    if not chosen:
+        raise ValueError("aucun extrait utilisable dans cette vidéo : relancez, ou choisissez une autre vidéo")
+    note = " ".join([note, *notes]).strip()[:1000]
+    async with state.pool.connection() as conn:
+        cur = await conn.execute(f"UPDATE video_series SET clips=%s, note=%s, source=%s, progress=100, status='review' "
+                                 f"WHERE id=%s AND status='analysing' RETURNING {COLS}, created_by",
+                                 (Jsonb([c.model_dump() for c in chosen]), note, source, s["id"]))
+        row = await cur.fetchone()
+        if row and not st["review"]:
+            await produce(conn, row)
+        await conn.commit()
+
+
+async def claim(pool) -> dict | None:
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            f"UPDATE video_series SET status='analysing', progress=0, error='' WHERE id = (SELECT id FROM video_series "
+            f"WHERE status='queued' ORDER BY queued_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING {COLS}, created_by")
+        row = await cur.fetchone()
+        await conn.commit()
+        return row
+
+
+async def run(app, stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            s = await claim(app.state.pool)
+            if s:
+                try:
+                    await analyse_one(app, s)
+                except (clips.ClipError, ai.AIError, ValueError, ValidationError) as exc:
+                    await _set(app, s["id"], status="error", error=str(exc)[:500])
+                except Exception:  # noqa: BLE001 - une série ratée ne doit pas arrêter la file
+                    _log.exception("analyse de la série %s impossible", s["id"])
+                    await _set(app, s["id"], status="error",
+                               error="analyse impossible : le détail est dans le journal de Tamtam")
+                continue
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("file des séries : %s", exc)
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(stop.wait(), TICK_S)

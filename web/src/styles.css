@@ -289,3 +289,16 @@ fieldset.plain { display: contents; border: 0; margin: 0; padding: 0; min-width:
 .look-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 .look-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: inherit; cursor: pointer; font: inherit; min-width: 0; }
 .look-card:hover, .look-card:focus-visible { border-color: var(--accent); }
+
+/* Vidéo longue découpée en séries */
+.series-timeline { position: relative; height: 34px; border-radius: 8px; background: var(--sunk); margin: 4px 0 18px; }
+.series-clip { position: absolute; top: 4px; bottom: 4px; min-width: 18px; border: 0; border-radius: 6px; background: var(--accent);
+  color: var(--accent-ink); font-size: 12px; font-weight: 700; cursor: pointer; padding: 0; opacity: .85; }
+.series-clip.on, .series-clip:hover { opacity: 1; outline: 2px solid var(--fg); outline-offset: 1px; }
+.series-end { position: absolute; right: 0; top: 36px; }
+.series-edit.on { outline: 2px solid var(--accent); }
+.series-wait { display: grid; place-items: center; background: var(--sunk); color: var(--muted); }
+.series-row { color: inherit; text-decoration: none; }
+.series-account { gap: 6px; }
+.progress { height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; margin-top: 6px; }
+.progress > div { height: 100%; background: var(--accent); transition: width .3s; }

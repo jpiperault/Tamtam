@@ -37,8 +37,10 @@ def _is_video(head: bytes) -> str | None:
     return None
 
 
-def store(src: Path, data_dir: str) -> dict:
-    """Range le fichier temporaire `src` dans le dossier des médias ; renvoie ses caractéristiques."""
+def store(src: Path, data_dir: str, move: bool = False) -> dict:
+    """Range le fichier temporaire `src` dans le dossier des médias ; renvoie ses caractéristiques.
+
+    move : déplacer une vidéo au lieu de la copier (gros fichier déjà sur le même disque)."""
     with open(src, "rb") as f:
         head = f.read(16)
     token = secrets.token_urlsafe(16)
@@ -47,7 +49,7 @@ def store(src: Path, data_dir: str) -> dict:
     if vmime:
         ext = VIDEO_TYPES[vmime]
         dst = out_dir / f"{token}{ext}"
-        shutil.copyfile(src, dst)
+        (shutil.move if move else shutil.copyfile)(src, dst)
         width = height = duration = None
         try:
             import av

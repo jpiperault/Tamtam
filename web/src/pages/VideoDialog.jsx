@@ -59,7 +59,7 @@ function SceneEditor({ sc, n, count, media, onChange, onMove, onRemove }) {
       {proof && <span className="small muted">Écrivez seulement un {sc.type === "avis" ? "avis réel, tel qu'il a été publié" : "chiffre exact et vérifiable"}.</span>}
       <div className="vid-fields">
         <label className="field">Type<Pick value={sc.type} options={SCENES} onChange={(type) => set({ type, layout: 0 })} /></label>
-        <label className="field">Durée (s)<Num min={1} max={12} step={0.1} value={sc.duration} onChange={(duration) => set({ duration })} /></label>
+        <label className="field">Durée (s)<Num min={1} max={sc.type === "plein" ? 30 : 12} step={0.1} value={sc.duration} onChange={(duration) => set({ duration })} /></label>
         {LAYOUTS[sc.type] && <label className="field">Mise en page<Pick value={String(sc.layout || 0)} options={Object.fromEntries(LAYOUTS[sc.type].map((x, i) => [String(i), x]))} onChange={(v) => set({ layout: Number(v) })} /></label>}
         <label className="field">{textLabel}<input className="input vid-text" maxLength={sc.type === "avis" ? 200 : 120} value={sc.text} onChange={(e) => set({ text: e.target.value })} /></label>
         <label className="field">{subLabel}<input className="input" maxLength={160} value={sc.sub} onChange={(e) => set({ sub: e.target.value })} /></label>

@@ -1,0 +1,206 @@
+"""1.19 : vidéo longue découpée en vidéos courtes, chacune avec son post (séries)."""
+from __future__ import annotations
+
+import shutil
+import subprocess
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from test_api import URL, accounts, client, login, ok, png_bytes, project  # noqa: F401 - fixtures partagées
+from tamtam import ai
+from tamtam.api import series as series_api
+from tamtam.video import clips, runner, scenario as sc, series as se
+
+PARIS = ZoneInfo("Europe/Paris")
+
+
+def ff(*args):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], check=True, stdin=subprocess.DEVNULL)
+
+
+@pytest.fixture(scope="module")
+def videos(tmp_path_factory):
+    """70 s : un plan de couleur différente toutes les 10 s, son fort seulement de 40 à 50 s ; et une vidéo de 10 s."""
+    d = tmp_path_factory.mktemp("longues")
+    colors = ["black", "white", "navy", "yellow", "darkgreen", "pink", "gray"]
+    inputs = [a for c in colors for a in ("-f", "lavfi", "-i", f"color={c}:s=320x180:r=15:d=10")]
+    ff(*inputs, "-f", "lavfi", "-i", "sine=f=440:d=70", "-filter_complex",
+       "".join(f"[{i}:v]" for i in range(7)) + "concat=n=7[v];[7:a]volume=eval=frame:volume='if(between(t,40,50),1,0.02)'[a]",
+       "-map", "[v]", "-map", "[a]", "-pix_fmt", "yuv420p", "-c:a", "aac", d / "longue.mp4")
+    ff("-f", "lavfi", "-i", "testsrc2=s=320x180:r=15:d=10", "-pix_fmt", "yuv420p", d / "courte.mp4")
+    ff("-f", "lavfi", "-i", "color=black:s=360x640:r=30:d=3", "-pix_fmt", "yuv420p", d / "rendu.mp4")
+    return d
+
+
+def test_analyse(videos):
+    an = se.analyse(videos / "longue.mp4")
+    assert abs(an["duration"] - 70) < 0.5 and an["has_audio"] and an["width"] == 320
+    assert all(any(abs(c - t) <= 0.4 for c in an["cuts"]) for t in (10, 20, 30, 40, 50, 60)), an["cuts"]
+    loud = an["loud"]
+    assert len(loud) == 70 and min(loud[41:49]) >= 8 and max(loud[:39] + loud[51:]) <= 1
+    times = se.still_times(an)
+    assert se.STILLS * 2 // 3 <= len(times) <= se.STILLS and times == sorted(times) and 0 < times[0] and times[-1] < 70
+    assert any(40 <= t <= 50 for t in times)
+    with pytest.raises(clips.ClipError, match="entre 1 et 20 min"):
+        se.analyse(videos / "courte.mp4")
+
+
+def test_clean_clips():
+    an = {"duration": 100.0, "cuts": [10.5, 30.0, 52.0]}
+    C = se.Clip
+    got, notes = se.clean_clips([
+        C(start=9, end=25, hook="  Le   moment  ", focus_x=4),     # calé sur le plan à 10,5 s
+        C(start=20, end=40),                                         # chevauche : commence après le précédent
+        C(start=36, end=42),                                         # trop court une fois décalé
+        C(start=95, end=130),                                        # au-delà de la fin
+        C(start=60, end=61),                                         # rallongé à la durée minimale
+    ], an, 8, 20, 0)
+    assert [(c.start, c.end) for c in got] == [(10.5, 26.5), (26.5, 40.0), (60.0, 68.0), (92.0, 100.0)]
+    assert got[0].hook == "Le moment" and got[0].focus_x == 1
+    assert len(notes) == 1 and "chevauchait" in notes[0]
+    assert len(se.clean_clips(got, an, 8, 20, 2)[0]) == 2
+
+
+def test_scenario_for():
+    clip = se.Clip(start=12, end=37, hook="Il gagne au dernier moment", focus_x=0.3)
+    media = {"m5": {"media_id": 5, "kind": "video", "width": 1920, "height": 1080, "duration": 600, "has_audio": True}}
+    s, notes = sc.clean(se.scenario_for(clip, "m5", True, True, "Jouer", "remplir"), media)
+    plein, fin = s.scenes
+    assert (plein.type, plein.start, plein.duration, plein.place, plein.fit, plein.sound) == \
+        ("plein", 12, 25, "haut", "remplir", True)
+    assert (fin.type, fin.text) == ("fin", "Jouer") and sc.total(s) == 27.5 and not notes
+    s, _ = sc.clean(se.scenario_for(clip, "m5", False, False, "", "auto"), media)
+    assert len(s.scenes) == 1 and not s.scenes[0].sound
+
+
+def test_post_times():
+    now = datetime(2026, 12, 4, 17, 0, tzinfo=PARIS)
+    got = se.post_times(3, date(2026, 12, 4), "18:00", 2, "Europe/Paris", now)
+    assert [t.astimezone(PARIS).strftime("%d %H:%M") for t in got] == ["04 18:00", "06 18:00", "08 18:00"]
+    assert all(t.tzinfo == timezone.utc for t in got)
+    late = se.post_times(1, date(2026, 12, 1), "18:00", 1, "Europe/Paris", datetime(2026, 12, 4, 18, 30, tzinfo=PARIS))
+    assert late[0].astimezone(PARIS).strftime("%d %H:%M") == "05 18:00"      # jamais dans le passé
+
+
+def test_parse():
+    raw = ('{"clips": [{"start": 10, "end": 25, "title": "But", "hook": "Regarde", "focus_x": 0.4, "common": "Texte",'
+           ' "versions": [{"platform": "x", "text": "Court"}, {"platform": "tiktok", "text": "Pas demandé"}]},'
+           ' {"start": "abc", "end": 5}], "note": "Rien à signaler"}')
+    got, note = se.parse(raw, ["x", "instagram"])
+    assert len(got) == 1 and got[0].versions == {"x": "Court"} and note == "Rien à signaler"
+    with pytest.raises(ai.AIError):
+        se.parse("pas du json", ["x"])
+    blocks = se.schema(["x"])
+    assert blocks["properties"]["clips"]["items"]["required"]
+
+
+def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
+    pid, app = project["id"], client.app_ref
+    if runner.unavailable():
+        pytest.skip(runner.unavailable())
+    ok(client.patch(f"/api/v1/projects/{pid}", json={"description": "Un jeu de cartes entre amis. Parties rapides."}))
+
+    # Envoi par morceaux, avec reprise.
+    monkeypatch.setattr(series_api, "CHUNK", 64 * 1024)
+    data = (videos / "longue.mp4").read_bytes()
+    assert client.post(f"/api/v1/projects/{pid}/uploads", json={"size": 900 * 1024 ** 3}).status_code == 413
+    up = ok(client.post(f"/api/v1/projects/{pid}/uploads", json={"filename": "partie.mp4", "size": len(data)}), 201)
+    url = f"/api/v1/uploads/{up['id']}"
+    put = lambda off, part: client.put(f"{url}/data?offset={off}", content=part,  # noqa: E731
+                                       headers={"Content-Type": "application/octet-stream"})
+    assert put(0, data[:64 * 1024 + 1]).status_code == 413
+    ok(put(0, data[:50000]))
+    assert put(0, data[:50000]).status_code == 409                 # déjà reçu : la position attendue est donnée
+    assert ok(client.get(url))["received"] == 50000
+    assert client.post(f"{url}/finish").status_code == 409
+    off = 50000
+    while off < len(data):
+        ok(put(off, data[off:off + 60000]))
+        off += 60000
+    m = ok(client.post(f"{url}/finish"), 201)
+    assert m["kind"] == "video" and m["filename"] == "partie.mp4" and abs(m["duration_s"] - 70) < 0.5
+    assert not list(Path(app.state.settings.data_dir, "uploads").glob("*.part"))
+    assert client.get(url).status_code == 404
+
+    # Série automatique : analyse, une vidéo et un post par extrait, programmation quand tout est prêt.
+    acc = [accounts["x"]["id"], accounts["tiktok"]["id"]]
+    body = {"media_id": m["id"], "count": 3, "min_s": 8, "max_s": 12, "account_ids": acc, "cta": "Jouer",
+            "tiktok": {"privacy_level": "SELF_ONLY", "allow_comment": True},
+            "schedule": {"enabled": True, "hour": "18:00", "every_days": 2}}
+    surl = f"/api/v1/projects/{pid}/series"
+    assert client.post(surl, json={**body, "min_s": 20, "max_s": 10}).status_code == 422
+    assert client.post(surl, json={**body, "account_ids": [], "schedule": {"enabled": True}}).status_code == 422
+    s = ok(client.post(surl, json=body), 201)
+    assert s["status"] == "queued" and s["settings"]["schedule"]["start"]
+
+    async def analyse():
+        row = await series_api.claim(app.state.pool)
+        assert row and await series_api.claim(app.state.pool) is None
+        await series_api.analyse_one(app, row)
+
+    client.portal.call(analyse)
+    s = ok(client.get(f"/api/v1/series/{s['id']}"))
+    assert s["status"] == "producing" and s["source"] == "simulation" and "simulation" in s["note"]
+    assert len(s["clips"]) == 3 and len(s["items"]) == 3
+    starts = [c["start"] for c in s["clips"]]
+    assert any(35 <= c["start"] <= 45 for c in s["clips"]), starts      # le passage fort est retenu
+    assert all(i["status"] == "queued" and i["post"]["status"] == "draft" for i in s["items"])
+    post = ok(client.get(f"/api/v1/posts/{s['items'][0]['post']['id']}"))
+    assert {t["platform"] for t in post["targets"]} == {"x", "tiktok"}
+    tt = next(t for t in post["targets"] if t["platform"] == "tiktok")
+    assert tt["options"]["privacy_level"] == "SELF_ONLY" and "Un jeu de cartes" in post["body"]
+    vids = [v for v in ok(client.get(f"/api/v1/projects/{pid}/videos")) if v["id"] in [i["video_id"] for i in s["items"]]]
+    scen = next(v for v in vids if v["id"] == s["items"][0]["video_id"])["scenario"]
+    assert [x["type"] for x in scen["scenes"]] == ["plein", "fin"] and scen["scenes"][0]["sound"]
+    assert scen["scenes"][0]["start"] == s["clips"][0]["start"]
+
+    async def fake_job(job, work, on_progress):
+        shutil.copy(videos / "rendu.mp4", job["out"])
+
+    monkeypatch.setattr(runner, "run_job", fake_job)
+
+    async def render_all():
+        while v := await runner.claim(app.state.pool):
+            await runner.render_one(app, v)
+
+    client.portal.call(render_all)
+    s = ok(client.get(f"/api/v1/series/{s['id']}"))
+    assert s["status"] == "done" and all(i["status"] == "done" and i["url"] for i in s["items"]), s["items"]
+    assert s["schedule_note"].startswith("3 post(s) programmé(s)"), s["schedule_note"]
+    when = [datetime.fromisoformat(i["post"]["scheduled_at"]).astimezone(PARIS) for i in s["items"]]
+    assert all(i["post"]["status"] == "scheduled" for i in s["items"])
+    assert [w.hour for w in when] == [18, 18, 18] and [(b - a).days for a, b in zip(when, when[1:])] == [2, 2]
+    post = ok(client.get(f"/api/v1/posts/{s['items'][0]['post']['id']}"))
+    assert [x["kind"] for x in post["media"]] == ["video"]      # la vidéo a été ajoutée à son post
+
+    # Extraits validés à la main avant la fabrication.
+    s2 = ok(client.post(surl, json={**body, "review": True, "schedule": {"enabled": False}}), 201)
+    client.portal.call(analyse)
+    s2 = ok(client.get(f"/api/v1/series/{s2['id']}"))
+    assert s2["status"] == "review" and not s2["items"]
+    edited = [{**s2["clips"][0], "start": 1, "end": 9, "hook": "Mon texte", "common": "Mon post"}]
+    s2 = ok(client.put(f"/api/v1/series/{s2['id']}/clips", json={"clips": edited}))
+    assert len(s2["clips"]) == 1 and s2["clips"][0]["hook"] == "Mon texte"
+    s2 = ok(client.post(f"/api/v1/series/{s2['id']}/produce"), 202)
+    assert s2["status"] == "producing" and len(s2["items"]) == 1
+    assert client.post(f"/api/v1/series/{s2['id']}/produce").status_code == 409
+    assert client.put(f"/api/v1/series/{s2['id']}/clips", json={"clips": edited}).status_code == 409
+    client.portal.call(render_all)
+    s2 = ok(client.get(f"/api/v1/series/{s2['id']}"))
+    assert s2["status"] == "done" and s2["items"][0]["post"]["status"] == "draft"      # pas de programmation demandée
+    s2 = ok(client.post(f"/api/v1/series/{s2['id']}/schedule"))
+    assert s2["items"][0]["post"]["status"] == "scheduled", s2["schedule_note"]
+
+    # Supprimer la série garde ses vidéos et ses posts.
+    post_id = s2["items"][0]["post"]["id"]
+    ok(client.delete(f"/api/v1/series/{s2['id']}"))
+    assert client.get(f"/api/v1/series/{s2['id']}").status_code == 404
+    assert ok(client.get(f"/api/v1/posts/{post_id}"))["status"] == "scheduled"
+
+    # Une vidéo trop courte est refusée dès la création de la série.
+    short = ok(client.post(f"/api/v1/projects/{pid}/media", files={"file": ("c.mp4", (videos / "courte.mp4").read_bytes())}), 201)
+    r = client.post(surl, json={**body, "media_id": short["id"]})
+    assert r.status_code == 422 and "entre 1 et 20 min" in r.json()["detail"]

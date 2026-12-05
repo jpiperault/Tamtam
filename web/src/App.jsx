@@ -4,6 +4,7 @@ import { Icon, ToastProvider, useRun } from "./ui.jsx";
 import Login from "./pages/Login.jsx";
 import Composer from "./pages/Composer.jsx";
 import Preparation from "./pages/Preparation.jsx";
+import Series from "./pages/Series.jsx";
 import Campaign from "./pages/Campaign.jsx";
 import Inbox from "./pages/Inbox.jsx";
 import Bio from "./pages/Bio.jsx";
@@ -54,6 +55,7 @@ export function parseHash(hash) {
 const NAV = [
   { href: "#/nouveau", key: "nouveau", label: "Nouveau post", icon: "edit" },
   { href: "#/preparation", key: "preparation", label: "En préparation", icon: "copy" },
+  { href: "#/series", key: "series", label: "Vidéo longue", icon: "play" },
   { href: "#/campagne", key: "campagne", label: "Campagne", icon: "sparkle" },
   { href: "#/", key: "", label: "Publications", icon: "list" },
   { href: "#/boite", key: "boite", label: "Boîte de réception", icon: "chat" },
@@ -137,6 +139,8 @@ function Router({ route, n }) {
         recycleId={params.get("recycle") ? Number(params.get("recycle")) : null} date={params.get("date")} />;
     case "preparation":
       return <Preparation />;
+    case "series":
+      return <Series id={id ? Number(id) : null} />;
     case "campagne":
       return <Campaign />;
     case "boite":

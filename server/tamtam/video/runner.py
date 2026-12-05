@@ -163,7 +163,8 @@ async def render_one(app, v: dict) -> None:
                 if look0.get("beat") and track["bpm"]:      # changements de scène sur les temps du morceau
                     scenario = {**scenario, "scenes": [
                         {**sc, "duration": d} for sc, d in zip(scenario["scenes"], music_mod.on_beat(
-                            [sc["duration"] for sc in scenario["scenes"]], track["bpm"], music["start"]))]}
+                            [sc["duration"] for sc in scenario["scenes"]], track["bpm"], music["start"],
+                            hi=max(12, *(sc["duration"] for sc in scenario["scenes"]))))]}
                 music = {"path": str(path), "volume": music["volume"], "start": music["start"]}
             look = dict(v["look"] or {})
             if look.get("font") == fonts.OWN:
@@ -210,6 +211,12 @@ async def render_one(app, v: dict) -> None:
     finally:
         if info and not saved:
             media_mod.remove(data_dir, info["token"], info["ext"])
+    if v.get("series_id"):
+        from ..api import series      # import tardif : l'API importe ce module
+        try:
+            await series.after_render(app, v["series_id"])
+        except Exception:  # noqa: BLE001 - la vidéo est enregistrée ; la série se termine au prochain rendu
+            _log.exception("série %s : suite après le rendu impossible", v["series_id"])
 
 
 async def _finish(pool, v: dict, info: dict | None, error: str) -> bool:

@@ -38,6 +38,7 @@ Les vraies valeurs se saisissent seulement dans la console Hangar, jamais dans l
 | `ADMIN_PASSWORD` | 1er démarrage | Crée le compte administrateur s'il n'existe pas ; ignorée ensuite | `openssl rand -base64 24` |
 | `APP_TIMEZONE` | non | Fuseau horaire. Défaut `Europe/Paris` | — |
 | `MAX_UPLOAD_MB` | non | Taille maximale d'un média envoyé. Défaut `250` | — |
+| `LONG_UPLOAD_MB` | non | Taille maximale d'une vidéo longue à découper (page Vidéo longue), envoyée par morceaux de 8 Mo. Défaut `800`. Prévoir deux fois cette place libre sur le disque des données | — |
 | `META_GRAPH_VERSION` | non | Version de l'API Graph de Meta. Défaut `v24.0` | Voir developers.facebook.com/docs/graph-api/changelog |
 | `SIMULATION` | non | `true` permet les comptes de démonstration (publication factice). **Ne pas activer en production.** | — |
 | `DEMO_DATA` | non | `true` ajoute des projets fictifs si la base est vide. **Ne pas activer en production.** | — |

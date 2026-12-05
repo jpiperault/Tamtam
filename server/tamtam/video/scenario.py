@@ -36,6 +36,7 @@ STYLES = {"punch": "couleur vive, textes percutants", "clair": "fond clair, sobr
           "neon": "fond sombre, halo coloré, ambiance soirée ou jeu"}
 MIN_S, MAX_S = 5, 60
 TAIL = 0.35      # durée de la transition entre deux scènes
+MAX_PLEIN = 30   # un extrait continu (vidéo longue découpée) : sans transition au milieu de l'action
 
 
 class Scene(BaseModel):
@@ -91,7 +92,7 @@ def clean(s: Scenario, media: dict[str, dict]) -> tuple[Scenario, list[str]]:
     notes: list[str] = []
     for n, sc in enumerate(s.scenes, 1):
         sc.text, sc.sub = sc.text.strip()[:200 if sc.type == "avis" else 120], sc.sub.strip()[:160]
-        sc.duration = _clamp(sc.duration, 1, 12)
+        sc.duration = _clamp(sc.duration, 1, MAX_PLEIN if sc.type == "plein" else 12)
         sc.focus_x, sc.focus_y = _clamp(sc.focus_x, 0, 1), _clamp(sc.focus_y, 0, 1)
         sc.zoom = _clamp(sc.zoom, 1, 3)
         sc.layout = int(_clamp(sc.layout, 0, LAYOUTS.get(sc.type, 1) - 1))

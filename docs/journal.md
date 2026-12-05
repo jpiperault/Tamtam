@@ -1,5 +1,28 @@
 # Journal
 
+## 1.19.0 — 5 décembre 2026
+
+- **Vidéo longue → plusieurs posts** (page « Vidéo longue ») : une vidéo de 1 à 20 minutes est découpée en 2 à 8
+  vidéos courtes, chacune avec son post. Claude choisit les extraits à partir d'une quarantaine d'images, des
+  changements de plan et du volume du son, et écrit le texte affiché et le texte de chaque post (adapté par réseau).
+  Sans Claude, les passages les plus animés sont repérés automatiquement.
+- **Tout en arrière-plan** : analyse, fabrication des vidéos l'une après l'autre, ajout de chaque vidéo à son post,
+  puis **programmation automatique** (heure, rythme, date de départ) quand tout est prêt. Validation des extraits
+  facultative, sur une frise.
+- **Envoi par morceaux** des grosses vidéos (800 Mo par défaut, `LONG_UPLOAD_MB`), repris après une coupure.
+- La scène « plein écran » peut durer jusqu'à 30 s (un extrait continu, sans transition au milieu).
+- Technique : migration 0022 (`uploads`, `video_series`, `videos.series_id`, `videos.clip`, `posts.series_id`),
+  `video/series.py` (analyse ffmpeg, choix des extraits, scénarios, dates), `api/series.py` (envoi, séries, file
+  d'analyse). Les vidéos et posts d'une série sont des vidéos et posts normaux : l'appli Android les voit et les
+  modifie comme les autres.
+
+Vérifié : 114 tests (dont 6 pour les séries : analyse, extraits, dates, envoi par morceaux, série complète jusqu'à la
+programmation, validation à la main), 8 contrôles dans le navigateur avec une vraie vidéo de 10 min : envoi par
+morceaux, analyse en 104 s (118 Mo de mémoire), 2 vraies vidéos fabriquées et ajoutées à leur post, posts programmés
+tout seuls à 18 h les deux jours suivants, page lisible sur téléphone. **Pas encore vérifié** : choix des extraits
+par le vrai Claude, vraie vidéo de 500 Mo envoyée vers Hangar (limite de taille du proxy), vraie appli Android,
+Safari et Firefox.
+
 ## 1.18.0 — 4 décembre 2026
 
 - **Mon thème** : enregistrez les réglages d'une vidéo (thème, couleurs, police, fond, cadre, format, logo…) et

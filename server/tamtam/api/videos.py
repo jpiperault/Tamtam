@@ -66,7 +66,8 @@ async def status(request: Request, user=Depends(current_user), conn=Depends(get_
     simulated = not s["api_key_enc"] and request.app.state.settings.simulation
     reason = runner.unavailable()
     return {"looks": look_mod.catalog(), "available": not reason, "reason": reason, "claude": bool(s["api_key_enc"]) or simulated,
-            "simulated": simulated, "max_media": MAX_MEDIA, "min_s": sc.MIN_S, "max_s": sc.MAX_S}
+            "simulated": simulated, "max_media": MAX_MEDIA, "min_s": sc.MIN_S, "max_s": sc.MAX_S,
+            "long_upload_mb": request.app.state.settings.long_upload_mb}
 
 
 @router.get("/projects/{project_id}/videos")

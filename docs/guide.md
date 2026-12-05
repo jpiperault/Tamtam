@@ -402,6 +402,38 @@ Les morceaux durent environ 25 à 60 secondes.
 - **Sur TikTok**, Tamtam ajoute « Musique créée avec une IA » à la fin du texte (voir « Réglages TikTok »). Ce n'est
   pas l'étiquette « contenu généré par IA » de TikTok. Sur les autres réseaux, rien n'est ajouté.
 
+### Découper une vidéo longue en plusieurs posts
+
+Page **Vidéo longue** : une vidéo de 1 à 20 minutes (une partie, une démonstration, un live) devient 2 à 8 vidéos
+courtes de 8 à 30 secondes, chacune avec son post. Tout se fait tout seul, en arrière-plan : vous pouvez quitter la
+page.
+
+1. **Nouvelle série**, puis choisissez la vidéo dans la médiathèque ou **Envoyer une vidéo** (jusqu'à 800 Mo). Le
+   fichier part par morceaux : si la connexion coupe, choisissez à nouveau le même fichier, l'envoi reprend là où il
+   s'était arrêté.
+2. **Les extraits** : Claude les choisit et écrit le texte affiché en haut de chaque vidéo et le texte de chaque post
+   (adapté à chaque réseau). Sans Claude, le **repérage automatique** prend les passages les plus animés, répartis sur
+   toute la vidéo, sans texte. Choisissez le nombre (ou « selon la vidéo ») et la durée des extraits. Cochez **Me
+   laisser valider les extraits** pour les revoir avant la fabrication.
+3. **L'apparence** : thème, format, logo et écran de fin, comme pour une vidéo promo. **Image entière** garde toute
+   l'image d'une vidéo large, sur un fond flou ; **Remplir l'écran** la recadre sur l'action.
+4. **Les posts** : cochez les comptes. Avec **Programmer les posts automatiquement**, chaque post est programmé quand
+   toutes les vidéos sont prêtes : à l'heure choisie, un tous les jours (ou tous les 2, 3 ou 7 jours), à partir de la
+   date choisie. Pour TikTok, choisissez qui peut voir les vidéos (TikTok l'exige).
+
+Ensuite :
+
+- Tamtam regarde la vidéo (changements de plan et moments où le son monte) : une à trois minutes pour 10 minutes de
+  vidéo. Claude reçoit une quarantaine d'images avec leur minutage ; il n'entend pas le son.
+- Si vous validez les extraits : la **frise** montre où ils sont dans la vidéo. Changez le début, la fin, le texte
+  affiché ou le texte du post, retirez ou ajoutez un extrait, puis **Fabriquer les vidéos**.
+- Les vidéos se fabriquent l'une après l'autre (deux à cinq minutes chacune) et chacune est ajoutée à son post. Le
+  son de la vidéo d'origine est gardé.
+- Chaque post reste un post normal : **Le post** l'ouvre pour le modifier, le programmer autrement ou le supprimer.
+  Sans programmation automatique, **Programmer les posts** le fait en un clic quand les vidéos sont prêtes.
+- Retirer une série garde ses vidéos et ses posts. La vidéo longue reste dans la médiathèque : supprimez-la quand vous
+  n'en avez plus besoin, elle prend de la place.
+
 ### Rédiger avec Claude
 
 Le bouton **Rédiger avec Claude**, au-dessus du texte, demande une proposition à Claude (l'IA

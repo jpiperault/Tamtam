@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, ai, datadir, db, legal, log, media, security, seed, worker
 from .video import render as video_render, runner as video_runner
-from .api import music as music_api, preparation, router
+from .api import music as music_api, preparation, router, series as series_api
 from .config import ConfigError, Settings, load_settings
 
 _log = log.get("main")
@@ -97,6 +97,8 @@ def create_app(settings: Settings) -> FastAPI:
         await worker.reset_interrupted(pool)
         await video_runner.reset_interrupted(pool)
         await preparation.reset_interrupted(pool)
+        await series_api.reset_interrupted(pool)
+        await series_api.clean_uploads(pool, settings.data_dir)
         if settings.demo_data and admin_id:
             async with pool.connection() as conn:
                 if await seed.seed_if_empty(conn, admin_id):
@@ -105,15 +107,17 @@ def create_app(settings: Settings) -> FastAPI:
         background = os.environ.get("TAMTAM_WORKER", "1") != "0"
         task = asyncio.create_task(worker.run(app, stop)) if background else None
         video_task = asyncio.create_task(video_runner.run(app, stop)) if background else None
+        series_task = asyncio.create_task(series_api.run(app, stop)) if background else None
         _log.info("Tamtam %s prêt sur le port %d (adresse publique %s%s)", __version__, settings.port,
                   settings.public_url, ", mode simulation" if settings.simulation else "")
         try:
             yield
         finally:
             stop.set()
-            if video_task:      # un rendu dure plusieurs minutes : on le coupe tout de suite
-                video_task.cancel()
-                await asyncio.wait([video_task], timeout=1.0)
+            for t in (video_task, series_task):      # un rendu ou une analyse dure plusieurs minutes : coupés tout de suite
+                if t:
+                    t.cancel()
+                    await asyncio.wait([t], timeout=1.0)
             composing = [*music_api.tasks, *preparation.tasks]
             for t in composing:
                 t.cancel()
@@ -343,6 +347,8 @@ class BodyLimit:
             return await self.app(scope, receive, send)
         path = scope.get("path", "")
         limit = self.UPLOAD_MAX if (path.startswith("/api/v1/projects/") and path.endswith("/media")) else self.DEFAULT_MAX
+        if path.startswith("/api/v1/uploads/") and path.endswith("/data"):      # un morceau d'un gros envoi
+            limit = series_api.CHUNK + 64 * 1024
         for k, v in scope.get("headers", []):
             if k == b"content-length":
                 try:

@@ -33,6 +33,7 @@ class Settings:
     timezone: str = "Europe/Paris"
     graph_version: str = "v24.0"
     max_upload_mb: int = 250
+    long_upload_mb: int = 800      # vidéo longue à découper, envoyée par morceaux
 
 
 REQUIRED = ("DATABASE_URL", "SESSION_SECRET", "TOKEN_KEY", "ADMIN_EMAIL", "PUBLIC_URL")
@@ -68,8 +69,9 @@ def load_settings(env: dict | None = None) -> Settings:
     try:
         port = int(env.get("PORT") or 8080)
         max_up = int(env.get("MAX_UPLOAD_MB") or 250)
+        long_up = int(env.get("LONG_UPLOAD_MB") or 800)
     except ValueError as exc:
-        raise ConfigError("PORT et MAX_UPLOAD_MB doivent être des nombres entiers") from exc
+        raise ConfigError("PORT, MAX_UPLOAD_MB et LONG_UPLOAD_MB doivent être des nombres entiers") from exc
     return Settings(
         database_url=env["DATABASE_URL"].strip(),
         session_secret=secret,
@@ -84,4 +86,5 @@ def load_settings(env: dict | None = None) -> Settings:
         timezone=tz,
         graph_version=(env.get("META_GRAPH_VERSION") or "v24.0").strip(),
         max_upload_mb=max(1, min(max_up, 1024)),
+        long_upload_mb=max(1, min(long_up, 4096)),
     )
