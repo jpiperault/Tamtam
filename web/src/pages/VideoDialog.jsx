@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
+import { DEFAULT_CTA, VIDEO_LANGS, withLanguage } from "../rules.js";
 import { MusicDialog, MusicPicker } from "./Music.jsx";
 import { LookEditor } from "./VideoLook.jsx";
 import { Chip, Dialog, Icon, Loading, useRun } from "../ui.jsx";
@@ -188,7 +189,7 @@ export function VideoDialog({ project: given, media, target, onQueued, onUse, on
   const [lib, setLib] = useState(null);
   const [files, setFiles] = useState([]);      // toute la médiathèque, pour l'aperçu
   const [videos, setVideos] = useState([]);
-  const [f, setF] = useState({ media_ids: media.filter((m) => !m.filename?.startsWith("video-promo-")).slice(0, 12).map((m) => m.id), logo_id: null, cta: "Téléchargez l'appli", duration: 15, theme: given.video_theme === "mien" && !given.my_look ? "" : given.video_theme || "", remember: false, instructions: "" });
+  const [f, setF] = useState({ media_ids: media.filter((m) => !m.filename?.startsWith("video-promo-")).slice(0, 12).map((m) => m.id), logo_id: null, cta: DEFAULT_CTA.en, language: "en", duration: 15, theme: given.video_theme === "mien" && !given.my_look ? "" : given.video_theme || "", remember: false, instructions: "" });
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const [music, setMusic] = useState(null);
@@ -294,6 +295,8 @@ export function VideoDialog({ project: given, media, target, onQueued, onUse, on
             <label className="field">Logo, pour l'écran de fin
               <Pick value={f.logo_id ?? ""} onChange={(v) => set({ logo_id: v ? Number(v) : null })}
                 options={{ "": "Aucun (première lettre du nom)", ...Object.fromEntries(lib.filter((m) => m.kind === "image").map((m) => [m.id, m.filename || `Image ${m.id}`])) }} /></label>
+            <label className="field">Langue des textes de la vidéo<select id="vid-language" className="select" value={f.language} onChange={(e) => setF((x) => withLanguage(x, e.target.value))}>
+              {VIDEO_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
             <label className="field">Appel à l'action<input id="vid-cta" className="input" maxLength={60} value={f.cta} onChange={(e) => set({ cta: e.target.value })} /></label>
             <label className="field">Durée visée (8 à 45 s)<Num min={8} max={45} value={f.duration} onChange={(duration) => set({ duration })} /></label>
             <label className="field">Thème<select id="vid-theme" className="select" value={f.theme} onChange={(e) => set({ theme: e.target.value })}>

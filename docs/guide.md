@@ -189,8 +189,11 @@ Reels ou Shorts à partir de vos captures et de vos vidéos.
 
 1. Choisissez jusqu'à 12 médias, ou ajoutez-en (images, ou vidéos MP4 et MOV). Une vraie séquence du jeu donne de
    meilleurs résultats qu'une capture.
-2. Indiquez l'appel à l'action (« Téléchargez l'appli »), la durée visée et, si vous voulez, le logo de l'écran de
-   fin. Le nom et la couleur viennent du projet.
+2. Choisissez la **langue des textes de la vidéo** (anglais si vous ne changez rien) : Claude écrit les textes
+   affichés dans cette langue, même si la présentation du projet est en français. Indiquez l'appel à l'action
+   (proposé dans la langue choisie, « Download the app » en anglais ; un texte que vous tapez est gardé tel quel), la
+   durée visée et, si vous voulez, le logo de l'écran de fin. Le nom et la couleur viennent du projet. Les scénarios
+   types, faits sans Claude, reprennent la présentation telle quelle : seul l'appel à l'action change de langue.
 3. Demandez **3 scénarios avec Claude**, ou **3 scénarios types**. Claude s'appuie sur la présentation du projet
    (obligatoire), vos captures et quelques images de chaque vidéo ; il n'entend pas le son et ne voit pas la vidéo
    entière. Une demande compte comme une rédaction dans la limite quotidienne. Les scénarios types ne regardent pas
@@ -412,7 +415,9 @@ page.
    fichier part par morceaux : si la connexion coupe, choisissez à nouveau le même fichier, l'envoi reprend là où il
    s'était arrêté.
 2. **Les extraits** : Claude les choisit et écrit le texte affiché en haut de chaque vidéo et le texte de chaque post
-   (adapté à chaque réseau, avec emojis et hashtags, comme un post classique). Choisissez le **ton** des posts.
+   (adapté à chaque réseau, avec emojis et hashtags, comme un post classique). Choisissez le **ton** des posts et la
+   **langue du texte affiché sur les vidéos** (anglais par défaut ; le texte des posts reste dans la langue de la
+   présentation, sauf consigne contraire).
    Sans Claude, le **repérage automatique** prend les passages les plus animés, répartis sur
    toute la vidéo, sans texte. Choisissez le nombre (ou « selon la vidéo ») et la durée des extraits. Cochez **Me
    laisser valider les extraits** pour les revoir avant la fabrication.

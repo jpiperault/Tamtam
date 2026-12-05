@@ -244,8 +244,14 @@ def test_api_and_render(client, project, files, tmp_path, monkeypatch):  # noqa:
     assert client.post(url, json={**body, "logo_id": m["id"]}).status_code == 422
     other = ok(client.post("/api/v1/projects", json={"name": "Autre appli vidéo"}), 201)
     assert client.post(f"/api/v1/projects/{other['id']}/videos", json=body).status_code == 422   # médias d'un autre projet
+    assert client.post(url, json={**body, "language": "xx"}).status_code == 422
+    fr = ok(client.post(url, json={**body, "language": "fr"}), 201)["videos"]      # écran de fin dans la langue choisie
+    assert fr[0]["scenario"]["scenes"][-1]["text"] == "Téléchargez l'appli"
+    mine = ok(client.post(url, json={**body, "language": "de", "cta": "Jetzt spielen"}), 201)["videos"]
+    assert mine[0]["scenario"]["scenes"][-1]["text"] == "Jetzt spielen"                # texte saisi gardé tel quel
     vids = ok(client.post(url, json=body), 201)["videos"]
     assert len(vids) == 3 and all(v["status"] == "draft" for v in vids)
+    assert vids[0]["scenario"]["scenes"][-1]["text"] == "Download the app"           # anglais par défaut
     v, key = vids[0], f"m{m['id']}"
     # 0-2 s : texte ; 2-4 s : extrait à partir de 2 s (rouge 1 s puis bleu, le bip commence avec le bleu) ; puis le reste
     scenes = [Scene(type="texte", text="<b>Prêts ?</b>", duration=2),

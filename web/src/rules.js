@@ -97,3 +97,15 @@ export function cropRatio(platform, w, h, auto) {
 }
 
 export const DAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+
+// Langue des textes affichés dans une vidéo (anglais si rien n'est choisi) et appel à l'action proposé dans chacune.
+export const VIDEO_LANGS = [["en", "Anglais"], ["fr", "Français"], ["es", "Espagnol"], ["de", "Allemand"], ["it", "Italien"],
+  ["pt", "Portugais"], ["nl", "Néerlandais"], ["pl", "Polonais"], ["ja", "Japonais"], ["zh", "Chinois"]];
+export const DEFAULT_CTA = { fr: "Téléchargez l'appli", en: "Download the app", es: "Descarga la app", de: "Lade die App herunter",
+  it: "Scarica l'app", pt: "Baixe o app", nl: "Download de app", pl: "Pobierz aplikację", ja: "アプリをダウンロード", zh: "下载应用" };
+
+// Changer de langue remplace l'appel à l'action proposé par défaut, jamais un texte saisi.
+export function withLanguage(f, language) {
+  const cta = !f.cta.trim() || Object.values(DEFAULT_CTA).includes(f.cta.trim()) ? DEFAULT_CTA[language] : f.cta;
+  return { ...f, language, cta };
+}

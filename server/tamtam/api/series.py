@@ -182,6 +182,7 @@ class SeriesIn(BaseModel):
     cta: str = Field(default="Téléchargez l'appli", max_length=60)
     fit: str = Field(default="auto", pattern="^(auto|remplir)$")      # remplir : recadrer une vidéo large
     instructions: str = Field(default="", max_length=2000)
+    language: str = Field(default=ai.VIDEO_LANGUAGE, pattern=ai.LANGUAGE_PATTERN)   # langue du texte affiché
     tone: str = Field(default="", pattern="^(|enthousiaste|pro|decontracte|humour)$")   # comme les posts classiques
     theme: str = ""                              # vide : thème par défaut du projet ; « mien » : Mon thème
     format: str = Field(default="", pattern="^(|carre|paysage)$")
@@ -397,7 +398,8 @@ async def produce(conn, s: dict) -> None:
     tiktok = TikTokOptions(**st["tiktok"])
     for n, raw in enumerate(s["clips"]):
         c = se.Clip(**raw)
-        x, notes = sc.clean(se.scenario_for(c, key, an["has_audio"], st["end_screen"], st["cta"], st["fit"]), media)
+        x, notes = sc.clean(se.scenario_for(c, key, an["has_audio"], st["end_screen"],
+                                         ai.cta_for(st["cta"], st.get("language", ai.VIDEO_LANGUAGE)), st["fit"]), media)
         body = PostIn(project_id=s["project_id"], body=c.common, account_ids=[a["id"] for a in accounts],
                       overrides={str(a["id"]): c.versions[a["platform"]] for a in accounts
                                  if c.versions.get(a["platform"]) and c.versions[a["platform"]] != c.common},
@@ -535,7 +537,7 @@ async def analyse_one(app, s: dict) -> None:
     platforms = _platforms(accounts) or ["instagram"]
     brief = {"name": project["name"], "description": project["description"], "count": st["count"],
              "min_s": st["min_s"], "max_s": st["max_s"], "instructions": st["instructions"], "platforms": platforms,
-             "tone": st.get("tone", "")}
+             "tone": st.get("tone", ""), "language": st.get("language", ai.VIDEO_LANGUAGE)}
     real = st["mode"] == "claude" and bool(ai_settings["api_key_enc"])
     note, source = "", "repérage automatique"
     if real:

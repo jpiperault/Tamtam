@@ -133,7 +133,9 @@ chevauchent pas. Commence de préférence juste après un changement de plan, et
 volume (un son fort signale souvent un moment fort), sans inventer.
 - Varie les moments : répartis les extraits sur toute la vidéo s'il y a de la matière partout.
 - hook : texte affiché en haut de la vidéo pendant l'extrait, 8 mots au plus, qui donne envie de regarder jusqu'au \
-bout (une question, un enjeu, une réaction). Pas d'emoji. Il ne répète pas ce que l'image montre déjà.
+bout (une question, un enjeu, une réaction). Pas d'emoji. Il ne répète pas ce que l'image montre déjà. Il est \
+écrit dans la langue indiquée par <langue_des_textes>, même si la présentation ou la consigne sont dans une autre \
+langue.
 - title : 3 à 6 mots pour que l'utilisateur reconnaisse l'extrait (jamais affiché).
 - focus_x : où se passe l'action, de 0 (à gauche) à 1 (à droite), pour recadrer une vidéo large en vertical. 0.5 \
 dans le doute.
@@ -190,7 +192,8 @@ def build_content(path: Path, an: dict, brief: dict) -> list[dict]:
                    + "\n".join(rows) + "\n</volume_par_seconde>\n\n<reseaux>\n"
                    + json.dumps(ai.constraints(brief["platforms"], False, ["video"]), ensure_ascii=False)
                    + "\n</reseaux>\n\n<ton>" + ai.TONES.get(brief.get("tone", ""), ai.TONES[""]) + "</ton>\n\n"
-                   "<appli>\n" + json.dumps(info, ensure_ascii=False, indent=1) + "\n</appli>\n\n"
+                   "<langue_des_textes>" + ai.LANGUAGES.get(brief.get("language", ""), ai.LANGUAGES[ai.VIDEO_LANGUAGE])
+                   + "</langue_des_textes>\n\n<appli>\n" + json.dumps(info, ensure_ascii=False, indent=1) + "\n</appli>\n\n"
                    "<consigne>\n" + (brief["instructions"].strip() or "(aucune)") + "\n</consigne>\n\n"
                    "Choisis les extraits et renvoie le JSON demandé."})
     return blocks

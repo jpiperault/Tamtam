@@ -1,5 +1,20 @@
 # Journal
 
+## 1.20.0 — 5 décembre 2026
+
+- **Langue des textes d'une vidéo** : en créant une vidéo promo ou en découpant une vidéo longue, choisissez la
+  langue des textes affichés (10 langues). **Anglais par défaut** si rien n'est choisi, y compris depuis l'appli
+  Android tant qu'elle ne propose pas ce choix. Claude écrit les textes dans cette langue même si la présentation du
+  projet est en français ; les avis et chiffres saisis restent tels quels.
+- L'appel à l'action proposé suit la langue (« Download the app », « Descarga la app »…). Un texte que vous avez tapé
+  n'est jamais remplacé.
+- Technique : champ `language` facultatif (défaut `en`) dans `POST /projects/{id}/videos` et `POST
+  /projects/{id}/series`, `ai.DEFAULT_CTA`, `ai.cta_for`.
+
+Vérifié : 116 tests, 7 contrôles dans le navigateur (anglais par défaut, appel à l'action traduit, texte saisi gardé,
+japonais, téléphone). **Pas encore vérifié** : textes écrits par le vrai Claude dans une autre langue, rendu d'une
+vidéo en japonais ou en chinois.
+
 ## 1.19.1 — 5 décembre 2026
 
 - **Posts d'une vidéo longue mieux écrits** : Claude suit maintenant les mêmes règles que pour un post classique

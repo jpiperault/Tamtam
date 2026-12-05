@@ -90,6 +90,7 @@ class ScenariosIn(BaseModel):
     theme: str = ""         # vide : trois thèmes différents ; « mien » : Mon thème du projet
     remember: bool = False  # garder ce choix de thème pour les prochaines vidéos du projet
     music: bool = True      # choisir une musique dans la bibliothèque pour chaque scénario
+    language: str = Field(default=ai.VIDEO_LANGUAGE, pattern=ai.LANGUAGE_PATTERN)   # langue des textes affichés
 
 
 def _describe(rows: list[dict], data_dir: str) -> dict[str, dict]:
@@ -149,7 +150,8 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
             conn, "SELECT id, title, author, license, source_url, mood, description, duration_s, bpm FROM music "
                   "ORDER BY created_at DESC, id DESC LIMIT %s", (MAX_SONGS,))}
     await conn.commit()      # pas de transaction ouverte pendant la lecture des vidéos et l'appel à Claude
-    brief = {"name": project["name"], "description": project["description"], "cta": body.cta.strip(),
+    brief = {"name": project["name"], "description": project["description"], "cta": ai.cta_for(body.cta, body.language),
+             "language": body.language,
              "duration": body.duration, "instructions": body.instructions,
              "recent": list(dict.fromkeys(recent)), "theme": body.theme,
              "reviews": proofs.lines(project.get("reviews", "")), "figures": proofs.lines(project.get("figures", ""))}

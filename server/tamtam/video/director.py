@@ -78,7 +78,9 @@ n'apparaît jamais dans une autre scène.
 - Champs sans objet : chaîne vide, 0 pour start, start2, start3, start4, layout et stars, 0.5 pour focus_x et \
 focus_y, 1 pour zoom, « auto » pour fit, « bas » pour place, « cercle » pour mark, false pour sound et words, liste \
 vide pour items.
-- Écris dans la langue de la présentation, sauf consigne contraire.
+- Écris tous les textes affichés dans la vidéo (text, sub, items, label, label2) dans la langue indiquée par \
+langue_des_textes, même si la présentation ou la consigne sont dans une autre langue ; traduis l'appel à l'action \
+s'il n'est pas dans cette langue. Seuls les avis et les chiffres sont recopiés tels qu'ils ont été saisis.
 - music : l'identifiant du morceau de la liste <musiques> qui va le mieux avec l'angle et le rythme, d'après son ambiance et sa description (tu ne l'entends pas). Varie les morceaux entre les scénarios si plusieurs conviennent. Chaîne vide si la liste est vide ou si l'utilisateur ne veut pas de musique. Le volume baisse tout seul quand on entend le jeu : garde quand même le son du jeu (sound) seulement là où il est utile.
 
 title : le nom de l'angle, en 3 à 6 mots (pour l'utilisateur, jamais affiché dans la vidéo).
@@ -134,6 +136,7 @@ def build_content(project: dict, media: dict[str, dict], tracks: list[dict] | No
                 if clips.still(m["path"], t, out, EDGE):
                     blocks += [{"type": "text", "text": f"{mid} à {t:g} s"}, _block(out)]
     info = {"nom": project["name"], "presentation": project["description"], "appel_a_l_action": project["cta"],
+            "langue_des_textes": ai.LANGUAGES.get(project.get("language", ""), ai.LANGUAGES[ai.VIDEO_LANGUAGE]),
             "duree_visee_s": project["duration"], "themes_recents": project.get("recent", [])[:6],
             "theme_impose": project.get("theme", ""), "avis_saisis": project.get("reviews", []),
             "chiffres_saisis": project.get("figures", [])}

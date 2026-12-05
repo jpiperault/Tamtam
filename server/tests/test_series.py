@@ -107,6 +107,12 @@ def test_post_writing_rules(monkeypatch):
              "platforms": ["instagram", "tiktok"], "tone": "humour"}
     text = se.build_content(Path("/nope.mp4"), an, brief)[-1]["text"]
     assert f"<ton>{ai.TONES['humour']}</ton>" in text
+    assert "<langue_des_textes>anglais</langue_des_textes>" in text                    # anglais par défaut
+    brief["language"] = "es"
+    assert "<langue_des_textes>espagnol</langue_des_textes>" in se.build_content(Path("/nope.mp4"), an, brief)[-1]["text"]
+    assert ai.cta_for("Téléchargez l'appli", "en") == "Download the app" and ai.cta_for("", "ja") == ai.DEFAULT_CTA["ja"]
+    assert ai.cta_for("Jouez maintenant", "en") == "Jouez maintenant"
+    assert set(ai.DEFAULT_CTA) == set(ai.LANGUAGES)
     brief.pop("tone")
     assert f"<ton>{ai.TONES['']}</ton>" in se.build_content(Path("/nope.mp4"), an, brief)[-1]["text"]
 
@@ -148,6 +154,7 @@ def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     assert client.post(surl, json={**body, "min_s": 20, "max_s": 10}).status_code == 422
     assert client.post(surl, json={**body, "account_ids": [], "schedule": {"enabled": True}}).status_code == 422
     assert client.post(surl, json={**body, "tone": "agressif"}).status_code == 422
+    assert client.post(surl, json={**body, "language": "klingon"}).status_code == 422
     s = ok(client.post(surl, json={**body, "tone": "humour"}), 201)
     assert s["status"] == "queued" and s["settings"]["schedule"]["start"] and s["settings"]["tone"] == "humour"
 
@@ -219,3 +226,13 @@ def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     short = ok(client.post(f"/api/v1/projects/{pid}/media", files={"file": ("c.mp4", (videos / "courte.mp4").read_bytes())}), 201)
     r = client.post(surl, json={**body, "media_id": short["id"]})
     assert r.status_code == 422 and "entre 1 et 20 min" in r.json()["detail"]
+
+
+def test_director_language():
+    """Vidéo classique : les textes affichés sont dans la langue choisie, l'anglais si rien n'est choisi."""
+    from tamtam.video import director
+    project = {"name": "Jeu", "description": "Un jeu", "cta": "Download the app", "duration": 15, "instructions": ""}
+    assert '"langue_des_textes": "anglais"' in director.build_content(project, {})[-1]["text"]
+    project["language"] = "it"
+    assert '"langue_des_textes": "italien"' in director.build_content(project, {})[-1]["text"]
+    assert "langue_des_textes" in director.SYSTEM

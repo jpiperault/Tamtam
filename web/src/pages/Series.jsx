@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { useApp } from "../App.jsx";
-import { fmtDateTime } from "../rules.js";
+import { DEFAULT_CTA, VIDEO_LANGS, fmtDateTime, withLanguage } from "../rules.js";
 import { Chip, Icon, Loading, Net, POST_STATUS, useLoad, useRun } from "../ui.jsx";
 
 // Vidéo longue découpée en vidéos courtes, chacune avec son post : tout se fait en arrière-plan.
@@ -58,7 +58,7 @@ function NewSeries({ project, onCreated }) {
   const fileRef = useRef(null);
   const [sending, setSending] = useState(null);
   const [f, setF] = useState({ media_id: null, mode: "claude", tone: "", count: 0, min_s: 12, max_s: 25, review: false, end_screen: true,
-    cta: "Téléchargez l'appli", fit: "auto", instructions: "", theme: "", format: "", logo_id: null, account_ids: [],
+    cta: DEFAULT_CTA.en, language: "en", fit: "auto", instructions: "", theme: "", format: "", logo_id: null, account_ids: [],
     tiktok: { privacy_level: "", allow_comment: true, allow_duet: false, allow_stitch: false }, youtube_privacy: "public",
     schedule: { enabled: true, start: tomorrow(), hour: "18:00", every_days: 1 } });
   const set = (p) => setF((x) => ({ ...x, ...p }));
@@ -105,6 +105,8 @@ function NewSeries({ project, onCreated }) {
           <label className="field">Durée min. (s)<input className="input" type="number" min={8} max={30} value={f.min_s} onChange={(e) => set({ min_s: e.target.value })} /></label>
           <label className="field">Durée max. (s)<input className="input" type="number" min={8} max={30} value={f.max_s} onChange={(e) => set({ max_s: e.target.value })} /></label>
         </div>
+        <label className="field">Langue du texte affiché sur les vidéos<select id="series-language" className="select" value={f.language} onChange={(e) => setF((x) => withLanguage(x, e.target.value))}>
+          {VIDEO_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         {f.mode === "claude" && <label className="field">Ton des posts<select id="series-tone" className="select" value={f.tone} onChange={(e) => set({ tone: e.target.value })}>
           <option value="">Selon le projet</option><option value="enthousiaste">Enthousiaste</option><option value="pro">Pro</option>
           <option value="decontracte">Décontracté</option><option value="humour">Humour</option></select></label>}
