@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
-import { Icon, ToastProvider, useRun } from "./ui.jsx";
+import { Icon, ToastProvider, useRun, useToast } from "./ui.jsx";
 import Login from "./pages/Login.jsx";
 import Composer from "./pages/Composer.jsx";
 import Preparation from "./pages/Preparation.jsx";
@@ -120,6 +120,105 @@ function Menu({ id, label, button, className = "", align = "left", children }) {
   );
 }
 
+function readTheme() {
+  return document.documentElement.dataset.theme || "system";
+}
+export function setTheme(t) {
+  if (t === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  try {
+    if (t === "system") localStorage.removeItem("tamtam:theme");
+    else localStorage.setItem("tamtam:theme", t);
+  } catch {
+    /* stockage indisponible : le choix vaut pour cette page seulement */
+  }
+}
+function isDark() {
+  const t = readTheme();
+  return t === "dark" || (t === "system" && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+}
+
+function ThemeSeg() {
+  const [t, setT] = useState(readTheme);
+  const pick = (v) => { setTheme(v); setT(v); };
+  return (
+    <div className="seg theme-seg" role="group" aria-label="Thème">
+      {[["light", "Clair"], ["dark", "Sombre"], ["system", "Système"]].map(([v, l]) => (
+        <button key={v} type="button" aria-pressed={t === v} onClick={(e) => { e.stopPropagation(); pick(v); }}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+// Recherche rapide (Ctrl K) : pages, actions, projets et posts.
+function Palette({ onClose }) {
+  const { me, projects, setProjectId, projectId } = useApp();
+  const toast = useToast();
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(0);
+  const [found, setFound] = useState([]);
+  const input = useRef(null);
+  useEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2 || !projectId) { setFound([]); return undefined; }
+    const t = setTimeout(() => api.get(`/posts?project_id=${projectId}&q=${encodeURIComponent(term)}&limit=6`)
+      .then(setFound).catch(() => setFound([])), 200);
+    return () => clearTimeout(t);
+  }, [q, projectId]);
+  const pages = [
+    ...NAV.flatMap((g) => g.items.map((n) => ({ label: n.label, icon: n.icon, kind: "Aller à", href: `#/${n.key}` }))),
+    ...(me.is_admin ? [{ label: "État des connexions", icon: "check", kind: "Aller à", href: "#/etat" },
+      { label: "Administration", icon: "settings", kind: "Aller à", href: "#/admin" }] : []),
+    { label: "Aide", icon: "file", kind: "Aller à", href: "#/aide" },
+    { label: "Mon profil", icon: "user", kind: "Aller à", href: "#/profil" },
+  ];
+  const actions = [
+    { label: isDark() ? "Passer en mode clair" : "Passer en mode sombre", icon: "eye", kind: "Action",
+      run: () => { const d = !isDark(); setTheme(d ? "dark" : "light"); toast(d ? "Mode sombre activé" : "Mode clair activé"); } },
+    ...projects.filter((p) => !p.archived && p.id !== projectId).map((p) => ({ label: `Projet ${p.name}`, icon: "folder", kind: "Changer de projet", run: () => setProjectId(p.id) })),
+  ];
+  const norm = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const term = norm(q.trim());
+  const items = [
+    ...[...pages, ...actions].filter((x) => !term || norm(x.label).includes(term)).slice(0, 8),
+    ...found.map((p) => ({ label: p.body || "(texte adapté par réseau)", icon: "list", kind: "Post",
+      href: ["draft", "scheduled", "review"].includes(p.status) ? `#/nouveau/${p.id}` : `#/publications?q=${encodeURIComponent(q.trim())}` })),
+  ];
+  const cur = Math.min(sel, Math.max(0, items.length - 1));
+  const go = (x) => {
+    onClose();
+    if (!x) return;
+    if (x.run) x.run();
+    else window.location.hash = x.href;
+  };
+  const key = (e) => {
+    if (e.key === "ArrowDown") { setSel(Math.min(cur + 1, items.length - 1)); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { setSel(Math.max(cur - 1, 0)); e.preventDefault(); }
+    else if (e.key === "Enter") { go(items[cur]); e.preventDefault(); }
+    else if (e.key === "Escape") onClose();
+  };
+  return (
+    <div className="overlay palette-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="palette" role="dialog" aria-label="Recherche rapide">
+        <div className="palette-q"><Icon name="search" />
+          <input ref={input} id="palette-input" value={q} onChange={(e) => { setQ(e.target.value); setSel(0); }} onKeyDown={key}
+            placeholder="Rechercher une page, un post, une action…" autoComplete="off" role="combobox" aria-expanded="true" aria-controls="palette-list" />
+          <kbd>Échap</kbd></div>
+        <div className="palette-res" id="palette-list" role="listbox">
+          {items.length === 0 && <p className="small muted" style={{ margin: 0, padding: 14 }}>Rien ne correspond.</p>}
+          {items.map((x, i) => (
+            <button key={`${x.kind}${x.label}${i}`} type="button" role="option" aria-selected={i === cur} className="pop-item"
+              onMouseEnter={() => setSel(i)} onClick={() => go(x)}>
+              <Icon name={x.icon} /><span className="grow palette-label">{x.label}</span><span className="small muted">{x.kind}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function NavCount({ k }) {
   const { problems, toReview, inboxNew } = useApp();
   return <>
@@ -165,8 +264,17 @@ function TopBar() {
   };
   const active = projects.filter((p) => !p.archived);
   const alerts = problems + toReview + inboxNew;
+  const [palette, setPalette] = useState(false);
+  useEffect(() => {
+    const on = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((o) => !o); }
+    };
+    document.addEventListener("keydown", on);
+    return () => document.removeEventListener("keydown", on);
+  }, []);
   return (
     <header className="topbar">
+      {palette && <Palette onClose={() => setPalette(false)} />}
       <a className="mob-brand" href="#/" aria-label="Accueil"><Mark /></a>
       <Menu id="project-menu" className="proj" label={`Projet actif : ${project?.name || "aucun"}. Changer de projet`}
         button={<><span className="proj-av" aria-hidden="true">{initials(project?.name)}</span><span className="proj-name">{project?.name || "Aucun projet"}</span><Icon name="down" size={15} /></>}>
@@ -180,6 +288,8 @@ function TopBar() {
         <div className="pop-sep" />
         <a className="pop-item" href="#/projets"><Icon name="plus" size={15} />Gérer les projets</a>
       </Menu>
+      <button type="button" id="search-open" className="search" aria-label="Rechercher (Ctrl K)" onClick={() => setPalette(true)}>
+        <Icon name="search" size={16} /><span className="search-lbl">Rechercher ou aller à…</span><kbd>Ctrl K</kbd></button>
       <span className="grow" />
       {simulation && <span className="chip warn sim-chip" title="Mode simulation : rien n'est publié pour de vrai.">Simulation</span>}
       <Menu id="create-menu" className="btn primary create-top" label="Créer" align="right" button={<><Icon name="plus" size={16} />Créer</>}>
@@ -196,6 +306,9 @@ function TopBar() {
       </Menu>
       <Menu id="me-menu" className="me" label="Mon compte" align="right" button={(me.name || me.email || "?")[0].toUpperCase()}>
         <div className="pop-title" style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{me.name || me.email}</div>
+        <div className="pop-title">Thème</div>
+        <ThemeSeg />
+        <div className="pop-sep" />
         <a className="pop-item" href="#/profil"><Icon name="user" />Mon profil</a>
         {me.is_admin && <a className="pop-item" href="#/etat"><Icon name="check" />État des connexions</a>}
         {me.is_admin && <a className="pop-item" href="#/admin"><Icon name="settings" />Administration</a>}

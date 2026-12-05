@@ -146,10 +146,11 @@ const ToastCtx = createContext(() => {});
 export function ToastProvider({ children }) {
   const [toast, setToast] = useState(null);
   const timer = useRef();
-  const show = useCallback((message, error = false) => {
+  // undo : fonction appelée par le bouton « Annuler » (le message reste alors 6 secondes).
+  const show = useCallback((message, error = false, undo = null) => {
     clearTimeout(timer.current);
-    setToast({ message, error });
-    timer.current = setTimeout(() => setToast(null), error ? 5000 : 2800);
+    setToast({ message, error, undo });
+    timer.current = setTimeout(() => setToast(null), undo ? 6000 : error ? 5000 : 2800);
   }, []);
   return (
     <ToastCtx.Provider value={show}>
@@ -157,6 +158,7 @@ export function ToastProvider({ children }) {
       {toast && (
         <div className={`toast${toast.error ? " error" : ""}`} role="status" aria-live="polite">
           {toast.message}
+          {toast.undo && <button type="button" className="toast-undo" onClick={() => { clearTimeout(timer.current); setToast(null); toast.undo(); }}>Annuler</button>}
         </div>
       )}
     </ToastCtx.Provider>

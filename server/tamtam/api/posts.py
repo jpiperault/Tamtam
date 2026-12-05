@@ -325,8 +325,17 @@ async def reject_post(post_id: int, body: RejectIn, user=Depends(admin_user), co
 
 @router.get("/posts")
 async def list_posts(project_id: int | None = None, status: str | None = None, start: datetime | None = None,
-                     end: datetime | None = None, limit: int = 100, user=Depends(current_user), conn=Depends(get_conn)):
+                     end: datetime | None = None, limit: int = 100, q: str = "", platform: str = "",
+                     user=Depends(current_user), conn=Depends(get_conn)):
     where, params = [], []
+    if q.strip():       # recherche dans le texte commun et les textes adaptés
+        like = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")[:100] + "%"
+        where.append("(body ILIKE %s OR EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id=posts.id "
+                     "AND t.body_override ILIKE %s))")
+        params += [like, like]
+    if platform:
+        where.append("EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id=posts.id AND t.platform=%s)")
+        params.append(platform)
     if project_id:
         where.append("project_id=%s")
         params.append(project_id)
@@ -358,6 +367,26 @@ async def get_post(post_id: int, user=Depends(current_user), conn=Depends(get_co
     if not post:
         raise HTTPException(404, "post introuvable")
     return post
+
+
+class ScheduleIn(BaseModel):
+    scheduled_at: datetime
+
+
+@router.patch("/posts/{post_id}/schedule")
+async def reschedule_post(post_id: int, body: ScheduleIn, user=Depends(current_user), conn=Depends(get_conn)):
+    """Change seulement la date (glisser-déposer du calendrier) : le texte, les comptes et l'état ne bougent pas."""
+    post = await fetchone(conn, "SELECT status FROM posts WHERE id=%s FOR UPDATE", (post_id,))
+    if not post:
+        raise HTTPException(404, "post introuvable")
+    if post["status"] not in EDITABLE:
+        raise HTTPException(409, "ce post est déjà en cours de publication ou publié : sa date ne peut plus changer")
+    when = body.scheduled_at if body.scheduled_at.tzinfo else body.scheduled_at.replace(tzinfo=timezone.utc)
+    if post["status"] != "draft" and when < datetime.now(timezone.utc) - timedelta(minutes=2):
+        raise HTTPException(422, "la date de publication est déjà passée")
+    await conn.execute("UPDATE posts SET scheduled_at=%s, updated_at=now() WHERE id=%s", (when, post_id))
+    await conn.commit()
+    return await _post_full(conn, post_id)
 
 
 @router.post("/posts/{post_id}/retry")

@@ -3,7 +3,7 @@ import { api } from "../api.js";
 import { parseHash, useApp } from "../App.jsx";
 import { fmtDateTime } from "../rules.js";
 import { langName } from "../versions.js";
-import { Chip, Icon, Loading, NETWORKS, Net, POST_STATUS, Seg, TARGET_STATUS, useLoad, useRun } from "../ui.jsx";
+import { Chip, Icon, Loading, NETWORKS, Net, ORDER, POST_STATUS, Seg, TARGET_STATUS, useLoad, useRun, useToast } from "../ui.jsx";
 
 const FILTERS = [
   { value: "", label: "Tout" },
@@ -96,11 +96,35 @@ export function PostRow({ post, onChange }) {
   );
 }
 
+// Suppression différée : laisse 6 secondes pour « Annuler », et continue même si on change de page.
+function deleteLater(ids, toast, onDone, onUndo) {
+  let undone = false;
+  const timer = setTimeout(async () => {
+    if (undone) return;
+    const res = await Promise.allSettled(ids.map((id) => api.del(`/posts/${id}`)));
+    const bad = res.filter((r) => r.status === "rejected");
+    if (bad.length) toast(`${bad.length} post${bad.length > 1 ? "s" : ""} non supprimé${bad.length > 1 ? "s" : ""} : ${bad[0].reason?.message || "erreur"}`, true);
+    onDone();
+  }, 6000);
+  toast(`${ids.length} post${ids.length > 1 ? "s" : ""} supprimé${ids.length > 1 ? "s" : ""}`, false, () => { undone = true; clearTimeout(timer); onUndo(); });
+}
+
 export default function Posts() {
   const { projectId, project } = useApp();
-  const initial = parseHash(window.location.hash).params.get("status") || "";
-  const [filter, setFilter] = useState(initial);
-  const { data, error, reload } = useLoad(() => api.get(`/posts?project_id=${projectId}${filter ? `&status=${filter}` : ""}`), [projectId, filter]);
+  const toast = useToast();
+  const run = useRun();
+  const hp = parseHash(window.location.hash).params;
+  const [filter, setFilter] = useState(hp.get("status") || "");
+  const [q, setQ] = useState(hp.get("q") || "");
+  const [term, setTerm] = useState(q);
+  const [platform, setPlatform] = useState("");
+  const [picked, setPicked] = useState(() => new Set());
+  const [hidden, setHidden] = useState(() => new Set());
+  useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 250); return () => clearTimeout(t); }, [q]);
+  const { data, error, reload } = useLoad(
+    () => api.get(`/posts?project_id=${projectId}${filter ? `&status=${filter}` : ""}${term ? `&q=${encodeURIComponent(term)}` : ""}${platform ? `&platform=${platform}` : ""}`),
+    [projectId, filter, term, platform]);
+  useEffect(() => setPicked(new Set()), [projectId, filter, term, platform]);
   // Rafraîchit tant qu'une publication est en cours.
   const busy = (data || []).some((p) => p.status === "publishing" || (p.status === "scheduled" && new Date(p.scheduled_at) < new Date(Date.now() + 60e3)));
   useEffect(() => {
@@ -108,17 +132,71 @@ export default function Posts() {
     const t = setInterval(reload, 4000);
     return () => clearInterval(t);
   }, [busy, reload]);
+  const rows = (data || []).filter((p) => !hidden.has(p.id));
+  const nets = ORDER.filter((n) => (data || []).some((p) => p.targets.some((t) => t.platform === n)) || n === platform);
+  const sel = rows.filter((p) => picked.has(p.id));
+  const toggle = (id) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allOn = rows.length > 0 && sel.length === rows.length;
+  const del = () => {
+    const ids = sel.filter((p) => p.status !== "publishing").map((p) => p.id);
+    if (!ids.length) return;
+    setHidden((h) => new Set([...h, ...ids]));
+    setPicked(new Set());
+    deleteLater(ids, toast, () => { reload(); }, () => setHidden((h) => { const n = new Set(h); ids.forEach((i) => n.delete(i)); return n; }));
+  };
+  const retry = async () => {
+    const ids = sel.filter((p) => p.status === "failed" || p.status === "partial").map((p) => p.id);
+    if (await run(() => Promise.all(ids.map((id) => api.post(`/posts/${id}/retry`))), `${ids.length} nouvel${ids.length > 1 ? "s" : ""} essai${ids.length > 1 ? "s" : ""} lancé${ids.length > 1 ? "s" : ""}`)) {
+      setPicked(new Set()); reload();
+    }
+  };
+  const failedSel = sel.filter((p) => p.status === "failed" || p.status === "partial").length;
+  const searching = term || platform;
   return (
     <>
       <div className="page-head">
         <div><h1>Publications</h1><p>{project.name} · suivez chaque post réseau par réseau.</p></div>
         <a className="btn primary" href="#/nouveau"><Icon name="plus" size={16} />Nouveau post</a>
       </div>
-      <div style={{ marginBottom: 14 }}><Seg label="Filtre" value={filter} onChange={setFilter} options={FILTERS} /></div>
-      {!data ? <Loading error={error} /> : data.length === 0 ? (
-        <div className="card empty">Rien ici pour l'instant. <a href="#/nouveau">Écrire un premier post</a></div>
+      <div className="posts-tools">
+        <Seg label="Filtre" value={filter} onChange={setFilter} options={FILTERS} />
+        <label className="posts-search"><Icon name="search" size={16} /><span className="sr-only">Rechercher dans les posts</span>
+          <input id="posts-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher dans les textes" /></label>
+        {nets.length > 1 || platform ? (
+          <div className="net-filter" role="group" aria-label="Réseau">
+            {nets.map((n) => (
+              <button key={n} type="button" aria-pressed={platform === n} title={NETWORKS[n].label} aria-label={`Seulement ${NETWORKS[n].label}`}
+                onClick={() => setPlatform(platform === n ? "" : n)}><Net platform={n} size="s" /></button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {!data ? <Loading error={error} /> : rows.length === 0 ? (
+        <div className="card empty stack" style={{ alignItems: "center", gap: 10 }}>
+          <span className="empty-ico"><Icon name={searching ? "search" : "list"} size={22} /></span>
+          {searching ? <><b>Aucun post ne correspond.</b><button type="button" className="btn small" onClick={() => { setQ(""); setPlatform(""); }}>Effacer la recherche</button></>
+            : filter ? <><b>Rien dans ce filtre.</b><button type="button" className="btn small" onClick={() => setFilter("")}>Voir tous les posts</button></>
+              : <><b>Pas encore de post.</b><a className="btn primary small" href="#/nouveau">Écrire un premier post</a></>}
+        </div>
       ) : (
-        <div className="card flush">{data.map((p) => <PostRow key={p.id} post={p} onChange={reload} />)}</div>
+        <div className="card flush">
+          <div className="posts-all"><label className="check"><input type="checkbox" id="posts-all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((p) => p.id)))} />
+            <span className="small muted">{allOn ? "Tout désélectionner" : `Tout sélectionner (${rows.length})`}</span></label></div>
+          {rows.map((p) => (
+            <div key={p.id} className={`post-pick${picked.has(p.id) ? " on" : ""}`}>
+              <input type="checkbox" className="pick" aria-label="Sélectionner ce post" checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
+              <PostRow post={p} onChange={reload} />
+            </div>
+          ))}
+        </div>
+      )}
+      {sel.length > 0 && (
+        <div className="bulk" role="region" aria-label="Actions sur la sélection">
+          <b>{sel.length} sélectionné{sel.length > 1 ? "s" : ""}</b>
+          {failedSel > 0 && <button type="button" className="btn small" onClick={retry}><Icon name="refresh" size={14} />Réessayer ({failedSel})</button>}
+          <button type="button" className="btn small danger" id="bulk-delete" onClick={del}><Icon name="trash" size={14} />Supprimer</button>
+          <button type="button" className="btn small ghost" onClick={() => setPicked(new Set())}>Annuler la sélection</button>
+        </div>
       )}
     </>
   );

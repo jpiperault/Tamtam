@@ -1,5 +1,29 @@
 # Journal
 
+## 1.24.0 — 5 décembre 2026
+
+Refonte, lots 2 et 3.
+
+- **Nouveau post** : les boutons restent en bas de l'écran avec un rappel (comptes, moment de l'envoi, points à
+  corriger). Le bouton Publier n'est plus grisé sans explication : un clic montre les points à corriger, sans rien
+  envoyer. L'aperçu se choisit par onglets, un compte à la fois.
+- **Vidéo longue** : la création d'une série se fait en 3 étapes (Vidéos, Découpage et apparence, Publication) avec un
+  résumé à côté et la raison affichée quand on ne peut pas continuer.
+- **Calendrier** : vues Semaine et Mois, glisser-déposer d'un post sur un autre jour (avec Annuler), créneaux libres
+  du projet affichés et cliquables.
+- **Publications** : recherche dans les textes, filtre par réseau, sélection de plusieurs posts pour les supprimer
+  ou les réessayer, Annuler après une suppression, messages clairs quand la liste est vide.
+- **Recherche rapide Ctrl K** : pages, projets, mode sombre et posts.
+- **Mode sombre au choix** : Clair, Sombre ou Système dans le menu du compte.
+- Technique : `q` (texte) et `platform` dans `GET /posts`, nouvelle route `PATCH /posts/{id}/schedule`
+  (`scheduled_at` seulement, refuse un post publié et une date passée sauf pour un brouillon). `date` dans
+  `#/nouveau?date=` accepte aussi une heure (`2026-12-08T18:30`).
+
+Vérifié : tests du serveur (dont un nouveau pour la recherche et le changement de date), contrôles dans le navigateur
+sur ordinateur et téléphone : thème, Ctrl K, points à corriger, recherche, sélection, Annuler puis suppression,
+glisser-déposer et Annuler, vue mois, assistant en 3 étapes, aucun débordement ni erreur.
+**Pas encore vérifié** : sur un vrai téléphone et sur Hangar ; le glisser-déposer au doigt n'existe pas (souris seulement).
+
 ## 1.23.0 — 5 décembre 2026
 
 - **Refonte, lot 1** : une page **Accueil** remplace Publications comme première page. Elle montre ce qui est à

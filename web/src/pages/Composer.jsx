@@ -325,7 +325,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
   const [versions, setVersions, versionsRef] = useLive(() => {
     const d = new Date(Date.now() + 3600e3);
     d.setMinutes(0);
-    return [newVersion({ original: true, mode: date ? "at" : "now", when: date ? `${date}T10:00` : toLocalInput(d) })];
+    return [newVersion({ original: true, mode: date ? "at" : "now", when: date ? (date.includes("T") ? date : `${date}T10:00`) : toLocalInput(d) })];
   });
   const [active, setActive] = useState(versions[0].key);
   const [groupId, setGroupId, groupRef] = useLive(null);
@@ -347,6 +347,8 @@ export default function Composer({ editId, copyId, recycleId, date }) {
   const [uploading, setUploading] = useState(0);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);       // les points à corriger s'affichent au premier clic sur Publier
+  const [pv, setPv] = useState(null);              // compte montré dans l'aperçu
   const [loadedProject, setLoadedProject] = useState(projectId);
   const fileRef = useRef();
 
@@ -917,34 +919,57 @@ export default function Composer({ editId, copyId, recycleId, date }) {
             </div>
           )}
 
-          {issues.length > 0 && <div className="stack" style={{ gap: 6 }}>{issues.map((t) => <div key={t} className="notice danger"><Icon name="alert" size={16} />{t}</div>)}</div>}
+          {tried && issues.length > 0 && <div className="stack" id="issues" style={{ gap: 6 }}>{issues.map((t) => <div key={t} className="notice danger"><Icon name="alert" size={16} />{t}</div>)}</div>}
           {notes.length > 0 && <div className="stack" style={{ gap: 6 }}>{notes.map((t) => <div key={t} className="notice warn"><Icon name="alert" size={16} />{t}</div>)}</div>}
 
           {review && multi && <p className="small muted" style={{ margin: 0 }}>Validation à deux : un administrateur doit accepter chaque langue avant qu'elle parte.</p>}
           {review && !multi && <p className="small muted" style={{ margin: 0 }}>Validation à deux : un administrateur doit accepter ce post avant qu'il parte {mode === "now" ? "(il partira dès la validation)" : "(à l'heure choisie, ou dès la validation si elle est passée)"}.</p>}
           {ttAll.length > 0 && <TikTokConsent options={versions.filter((v) => !v.locked).flatMap((v) => ttAll.filter((a) => v.selected.includes(a.id)).map((a) => v.ttOpts[a.id]))} />}
-          <div className="actions">
+          <div className="actions sticky-actions">
+            <span className="small muted grow actions-when">{multi ? `${toSend.length} langue${toSend.length > 1 ? "s" : ""} à envoyer` : chosen.length ? `${chosen.length} compte${chosen.length > 1 ? "s" : ""} · ${whenLabel(cur)}` : "Aucun compte choisi"}
+              {!tried && issues.length > 0 && <span className="actions-todo"> · {issues.length} point{issues.length > 1 ? "s" : ""} à corriger</span>}</span>
             <button type="button" id="save-draft" className="btn" disabled={busy || translating.length > 0} onClick={() => save(true)}>{toSend.length > 1 ? "Enregistrer les brouillons" : "Enregistrer le brouillon"}</button>
-            <button type="button" id="save-post" className="btn primary" disabled={busy || translating.length > 0 || issues.length > 0 || uploading > 0 || (multi ? !toSend.length && !removed.length : chosen.length === 0)}
-              onClick={() => save(false)}>{multi ? (!toSend.length ? "Enregistrer" : review ? "Envoyer pour validation" : `${toSend.some((v) => v.mode === "now") ? "Publier et programmer" : "Programmer"} (${toSend.length} langue${toSend.length > 1 ? "s" : ""})`)
+            <button type="button" id="save-post" className="btn primary" disabled={busy || translating.length > 0 || uploading > 0 || (multi ? !toSend.length && !removed.length : chosen.length === 0)}
+              title={uploading > 0 ? "Attendez la fin de l'envoi des médias" : chosen.length === 0 && !multi ? "Choisissez au moins un compte" : undefined}
+              onClick={() => {
+                if (issues.length) {
+                  setTried(true);
+                  toast(issues.length > 1 ? `${issues.length} points à corriger avant d'envoyer` : "Un point à corriger avant d'envoyer", true);
+                  setTimeout(() => document.getElementById("issues")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+                  return;
+                }
+                save(false);
+              }}>{multi ? (!toSend.length ? "Enregistrer" : review ? "Envoyer pour validation" : `${toSend.some((v) => v.mode === "now") ? "Publier et programmer" : "Programmer"} (${toSend.length} langue${toSend.length > 1 ? "s" : ""})`)
                 : review ? "Envoyer pour validation" : mode === "now" ? `Publier sur ${chosen.length} compte${chosen.length > 1 ? "s" : ""}` : mode === "queue" ? "Ajouter à la file" : "Programmer"}</button>
           </div>
         </div>
 
         <div className="previews">
-          {chosen.length === 0 ? <div className="card empty">Choisissez au moins un compte pour voir l'aperçu.</div>
-            : chosen.map((a) => {
-              const t = sentText(cur, a);
-              const bad = problems(rules, a.platform, t, kinds, hasLink).length > 0;
-              return (
-                <div key={a.id} className="card" style={{ padding: 14 }}>
-                  <div className="pv-head"><Net platform={a.platform} />{tabName(a)}{multi && <Chip>{langName(cur.language)}</Chip>}
-                    {bad ? <Chip tone="bad">À corriger</Chip> : <Chip tone="ok">Prêt</Chip>}</div>
-                  <Preview account={a} text={t} media={media} project={project} autoCrop={autoCrop} yt={ytFor(cur, src, a.id)}
-                    link={linkFor(a.platform)} />
-                </div>
-              );
-            })}
+          {chosen.length === 0 ? <div className="card empty">Choisissez au moins un compte pour voir l'aperçu.</div> : (() => {
+            const a = chosen.find((x) => x.id === pv) || chosen[0];
+            const t = sentText(cur, a);
+            const bad = problems(rules, a.platform, t, kinds, hasLink).length > 0;
+            return (
+              <div className="card" style={{ padding: 14 }}>
+                {chosen.length > 1 && (
+                  <div className="pv-tabs" role="tablist" aria-label="Aperçu par compte">
+                    {chosen.map((x) => {
+                      const xbad = problems(rules, x.platform, sentText(cur, x), kinds, hasLink).length > 0;
+                      return (
+                        <button key={x.id} type="button" role="tab" aria-selected={x.id === a.id} title={tabName(x)} onClick={() => setPv(x.id)}>
+                          <Net platform={x.platform} size="s" /><span className="pv-tab-name">{tabName(x)}</span>{xbad && <span className="pv-bad" aria-label="à corriger" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="pv-head"><Net platform={a.platform} />{tabName(a)}{multi && <Chip>{langName(cur.language)}</Chip>}
+                  {bad ? <Chip tone="bad">À corriger</Chip> : <Chip tone="ok">Prêt</Chip>}</div>
+                <Preview account={a} text={t} media={media} project={project} autoCrop={autoCrop} yt={ytFor(cur, src, a.id)}
+                  link={linkFor(a.platform)} />
+              </div>
+            );
+          })()}
         </div>
       </div>
       {claude && <ClaudeDialog key={`${cur.key}:${task?.id || ""}`} task={task} onAsk={askClaude} onCancel={closeTask} projectId={projectId} project={project} platforms={[...new Set(chosen.map((a) => a.platform))]}

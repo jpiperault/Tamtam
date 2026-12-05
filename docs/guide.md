@@ -31,6 +31,11 @@ que chaque réseau vous ramène.
 - **Sur téléphone**, le menu de gauche laisse place à des onglets en bas : Accueil, Calendrier, **Créer**, Boîte et
   **Plus** (toutes les autres pages).
 - Les liens envoyés par courriel vers « #/?status=… » mènent toujours à la bonne liste de Publications.
+- **Recherche rapide** : touches **Ctrl K** (Cmd K sur Mac) ou la loupe en haut. Tapez quelques lettres pour aller à
+  une page, changer de projet, passer en mode sombre ou retrouver un post par son texte. Flèches pour choisir,
+  Entrée pour ouvrir, Échap pour fermer.
+- **Mode sombre** : menu de votre initiale → **Thème** : Clair, Sombre ou Système (celui de l'ordinateur ou du
+  téléphone). Le choix est gardé sur cet appareil.
 
 ## Premiers pas
 
@@ -42,15 +47,22 @@ que chaque réseau vous ramène.
    **Programmer**.
 4. **Publications** : suivez l'envoi réseau par réseau. Un réseau en échec affiche la raison et un bouton
    **Réessayer** (les réseaux déjà publiés ne sont pas republiés).
+   Cherchez un post par son texte, gardez un seul réseau (pastilles à droite de la recherche), et cochez plusieurs
+   posts pour les **supprimer** ou les **réessayer** d'un coup. Après une suppression, **Annuler** (6 secondes) remet
+   les posts : rien n'est effacé avant.
 
 Si un bouton « Connecter » est grisé, l'application de ce réseau n'est pas encore configurée : voir
 « Administration » plus bas.
 
 ## Écrire un post
 
-- Les compteurs sous le texte montrent la longueur pour chaque réseau. En rouge : trop long, le bouton de
-  publication reste bloqué tant que ce n'est pas corrigé (adaptez le texte dans l'onglet du réseau).
-- L'aperçu à droite montre le post tel qu'il apparaîtra sur chaque réseau.
+- Les compteurs sous le texte montrent la longueur pour chaque réseau. En rouge : trop long (adaptez le texte dans
+  l'onglet du réseau).
+- **Les boutons restent en bas de l'écran** pendant que vous écrivez, avec un rappel : nombre de comptes, moment de
+  l'envoi et, s'il y en a, le nombre de points à corriger. Un clic sur **Publier** (ou **Programmer**) avec des points
+  à corriger n'envoie rien : la liste s'affiche en rouge au-dessus des boutons.
+- L'aperçu à droite montre le post tel qu'il apparaîtra sur un réseau : choisissez le compte dans les onglets au-dessus
+  (un point rouge signale un réseau à corriger).
 - **Médias** : glissez des fichiers ou cliquez sur « Ajouter ». Les images sont converties en JPEG (2048 px au
   plus). Vidéos acceptées : MP4 et MOV. La **médiathèque** garde tout ce qui a été envoyé pour le projet.
 - **Lien à promouvoir** : facultatif et vide par défaut. Sans lien, le post ne contient que votre texte (et vos
@@ -426,6 +438,10 @@ Page **Vidéo longue** : une ou plusieurs vidéos de 1 à 20 minutes (des partie
 deviennent 2 à 12 vidéos courtes de 8 à 30 secondes, chacune avec son post. Tout se fait tout seul, en arrière-plan : vous pouvez quitter la
 page.
 
+La création se fait en **3 étapes** (Vidéos, Découpage et apparence, Publication) avec un **résumé** à droite (en
+dessous sur téléphone). **Continuer** passe à l'étape suivante ; s'il manque quelque chose, la raison s'affiche à
+côté du bouton. **Retour** ou un clic sur une étape déjà faite permet de revenir en arrière sans rien perdre.
+
 1. **Nouvelle série**, puis choisissez une vidéo dans la médiathèque ou **Envoyer une vidéo** (jusqu'à 800 Mo).
    Recommencez pour en ajouter d'autres : **5 vidéos au plus, 60 minutes en tout**. La corbeille retire une vidéo de
    la liste. Chaque fichier part par morceaux : si la connexion coupe, choisissez à nouveau le même fichier, l'envoi
@@ -653,8 +669,15 @@ Google Play n'est pas pris en charge : Google n'offre pas de moyen public et fia
 
 ## Calendrier
 
-La semaine affiche les posts programmés, publiés et les brouillons datés (bord en pointillés). « + Programmer »
-ouvre un nouveau post à la date du jour choisi. Cliquer un post programmé permet de le modifier.
+**Semaine** ou **Mois** (le choix est gardé). Le calendrier affiche les posts programmés, publiés et les brouillons
+datés (bord en pointillés ; orange : à valider ; rouge : échec). « + Programmer » ouvre un nouveau post à la date du
+jour choisi ; en vue Mois, cliquez sur le numéro du jour. Cliquer un post programmé permet de le modifier.
+
+- **Changer la date à la souris** : glissez un post (brouillon, programmé ou à valider) sur un autre jour. Il garde
+  son heure. **Annuler** dans le message qui s'affiche remet l'ancienne date. Un post ne peut pas aller sur un jour
+  passé (sauf un brouillon). Sur téléphone, le glisser-déposer ne marche pas : ouvrez le post et changez la date.
+- **Créneaux libres** : en vue Semaine, les créneaux du projet (page Projets) encore libres s'affichent en pointillés
+  verts. Un clic ouvre un nouveau post à ce jour et à cette heure.
 
 ## Statistiques
 

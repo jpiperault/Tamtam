@@ -86,11 +86,29 @@ function NewSeries({ project, onCreated }) {
   const toggle = (id) => set({ account_ids: f.account_ids.includes(id) ? f.account_ids.filter((x) => x !== id) : [...f.account_ids, id] });
   const picked = f.media_ids.map((id) => (lib.data || []).find((m) => m.id === id)).filter(Boolean);
   const total = picked.reduce((t, m) => t + (m.duration_s || 0), 0);
-  const ready = picked.length > 0 && total <= MAX_TOTAL && (!f.schedule.enabled || !f.account_ids.length || !hasTikTok || f.tiktok.privacy_level);
+  const [step, setStep] = useState(1);
+  // Pourquoi on ne peut pas avancer (affiché sous le bouton plutôt qu'un bouton grisé sans explication).
+  const videosWhy = !picked.length ? "Choisissez ou envoyez au moins une vidéo." : total > MAX_TOTAL ? `${MAX_TOTAL / 60} min au plus en tout : retirez une vidéo.` : "";
+  const clipsWhy = Number(f.min_s) > Number(f.max_s) ? "La durée minimale dépasse la durée maximale." : "";
+  const postsWhy = f.schedule.enabled && f.account_ids.length && hasTikTok && !f.tiktok.privacy_level ? "Choisissez qui peut voir les vidéos sur TikTok." : "";
+  const why = videosWhy || clipsWhy || postsWhy;
+  const ready = !why;
+  const STEPS = [[1, "Vidéos"], [2, "Découpage et apparence"], [3, "Publication"]];
+  const stepWhy = step === 1 ? videosWhy : step === 2 ? clipsWhy : why;
+  const themeName = f.theme === "" ? "du projet" : f.theme === "mien" ? "personnel" : status.data?.looks?.themes?.[f.theme] || f.theme;
   return (
+    <div className="series-wizard">
     <div className="card stack series-new" style={{ gap: 14 }}>
-      <h2 style={{ margin: 0 }}>Nouvelle série</h2>
-      <div className="field"><span className="label">1. Les vidéos longues (1 à 20 min chacune, {MAX_VIDEOS} au plus)</span>
+      <div className="row"><h2 style={{ margin: 0 }} className="grow">Nouvelle série</h2><span className="small muted">Étape {step} sur 3</span></div>
+      <ol className="stepper" aria-label="Étapes">
+        {STEPS.map(([n, l]) => (
+          <li key={n} className={n === step ? "on" : n < step ? "done" : ""}>
+            <button type="button" disabled={n > step && (n === 2 ? !!videosWhy : !!(videosWhy || clipsWhy))} aria-current={n === step ? "step" : undefined} onClick={() => setStep(n)}>
+              <span className="stepper-n">{n < step ? <Icon name="check" size={13} /> : n}</span><span className="stepper-l">{l}</span></button>
+          </li>
+        ))}
+      </ol>
+      {step === 1 && <div className="field"><span className="label">Les vidéos longues (1 à 20 min chacune, {MAX_VIDEOS} au plus)</span>
         {picked.length > 0 && <div className="stack series-picked" style={{ gap: 6 }}>{picked.map((m, k) => (
           <div key={m.id} className="row series-pick" style={{ gap: 8 }}>
             <b>{k + 1}.</b><span className="grow" style={{ minWidth: 0, overflowWrap: "anywhere" }}>{m.filename || `Vidéo ${m.id}`} <span className="small muted">· {mmss(m.duration_s)}</span></span>
@@ -108,8 +126,9 @@ function NewSeries({ project, onCreated }) {
         </div>}
         {sending !== null && <div className="progress"><div style={{ width: `${Math.round(sending * 100)}%` }} /></div>}
         <span className="small muted">Jusqu'à {status.data?.long_upload_mb || 800} Mo, envoyée par morceaux : si la connexion coupe, choisissez à nouveau le même fichier et l'envoi reprend là où il s'était arrêté.</span>
-      </div>
-      <div className="field"><span className="label">2. Les extraits</span>
+      </div>}
+      {step === 2 && <>
+      <div className="field"><span className="label">Les extraits</span>
         <div className="vid-fields">
           <label className="field">Qui choisit<select id="series-mode" className="select" value={f.mode} onChange={(e) => set({ mode: e.target.value })}>
             <option value="claude">Claude (extraits, textes et posts)</option><option value="auto">Repérage automatique, sans texte</option></select></label>
@@ -126,7 +145,7 @@ function NewSeries({ project, onCreated }) {
         {f.mode === "claude" && <label className="field">Consigne pour Claude (facultatif)<textarea id="series-instructions" className="textarea" rows={2} maxLength={2000} value={f.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder="Ex. : privilégier les actions spectaculaires, parler du mode coop, en anglais…" /></label>}
         <label className="check small"><input type="checkbox" id="series-review" checked={f.review} onChange={(e) => set({ review: e.target.checked })} /><span>Me laisser valider les extraits avant de fabriquer les vidéos</span></label>
       </div>
-      <div className="field"><span className="label">3. L'apparence</span>
+      <div className="field"><span className="label">L'apparence</span>
         <div className="vid-fields">
           <label className="field">Thème<select className="select" value={f.theme} onChange={(e) => set({ theme: e.target.value })}>
             <option value="">Celui du projet</option>{project.my_look && <option value="mien">Mon thème</option>}
@@ -147,9 +166,10 @@ function NewSeries({ project, onCreated }) {
         <span className="small muted">{songs.data && !songs.data.tracks?.length && f.sound ? <>Votre bibliothèque n'a aucun morceau : seul le son des vidéos sera gardé. Ajoutez des morceaux, ou demandez à Claude d'en composer.</>
           : f.music && songs.data?.tracks?.length && f.sound ? "La musique baisse quand on entend le son de la vidéo. Vous pourrez la changer ou l'enlever pour chaque vidéo."
           : f.music && songs.data?.tracks?.length ? "Seule la musique sera entendue. Vous pourrez la changer ou l'enlever pour chaque vidéo." : !f.sound ? "Les vidéos seront muettes." : ""}</span>
-        {library && <MusicDialog lib={songs.data} onChange={songs.reload} onClose={closeLibrary} />}
       </div>
-      <div className="field"><span className="label">4. Les posts</span>
+      </>}
+      {library && <MusicDialog lib={songs.data} onChange={songs.reload} onClose={closeLibrary} />}
+      {step === 3 && <div className="field"><span className="label">Les posts</span>
         {accounts.length === 0 ? <span className="small muted">Aucun compte connecté : les posts resteront des brouillons. <a href="#/comptes">Connecter un compte</a></span> : (
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>{accounts.map((a) => (
             <label key={a.id} className="check small series-account"><input type="checkbox" checked={f.account_ids.includes(a.id)} onChange={() => toggle(a.id)} /><Net platform={a.platform} size="s" /><span>{a.name}</span></label>))}</div>)}
@@ -171,10 +191,28 @@ function NewSeries({ project, onCreated }) {
         <span className="small muted">{f.schedule.enabled && f.account_ids.length
           ? "Chaque post part tout seul à sa date, avec sa vidéo. Vous pouvez encore modifier ou supprimer chaque post avant."
           : "Chaque extrait aura son post en brouillon, avec sa vidéo : vous le relisez et le programmez."}</span>
+      </div>}
+      <div className="wizard-foot">
+        {stepWhy && <span className="small wizard-why" id="series-why"><Icon name="alert" size={14} />{stepWhy}</span>}
+        <span className="grow" />
+        {step > 1 && <button type="button" id="series-back" className="btn" onClick={() => setStep(step - 1)}><Icon name="left" size={16} />Retour</button>}
+        {step < 3 ? <button type="button" id="series-next" className="btn primary" disabled={!!stepWhy} onClick={() => setStep(step + 1)}>Continuer<Icon name="right" size={16} /></button>
+          : <button type="button" id="series-create" className="btn primary" disabled={!ready} onClick={create}><Icon name="sparkle" size={16} />{picked.length > 1 ? `Découper les ${picked.length} vidéos` : "Découper la vidéo"}</button>}
       </div>
-      <div className="row" style={{ justifyContent: "flex-end" }}>
-        <button type="button" id="series-create" className="btn primary" disabled={!ready} onClick={create}><Icon name="sparkle" size={16} />{picked.length > 1 ? `Découper les ${picked.length} vidéos` : "Découper la vidéo"}</button>
-      </div>
+    </div>
+    <aside className="card stack series-summary" aria-label="Résumé" style={{ gap: 10 }}>
+      <h3>Résumé</h3>
+      <dl>
+        <dt>Vidéos</dt><dd>{picked.length ? `${picked.length} · ${mmss(total)}` : "aucune"}</dd>
+        <dt>Extraits</dt><dd>{Number(f.count) ? f.count : "selon la vidéo"}, {f.min_s} à {f.max_s} s · {f.mode === "claude" ? "choisis par Claude" : "repérage automatique"}</dd>
+        <dt>Langue</dt><dd>{(VIDEO_LANGS.find(([v]) => v === f.language) || [, f.language])[1]}</dd>
+        <dt>Apparence</dt><dd>Thème {themeName} · {f.format === "carre" ? "carré" : f.format === "paysage" ? "paysage" : "vertical"}</dd>
+        <dt>Son</dt><dd>{[f.music && songs.data?.tracks?.length ? "musique" : "", f.sound ? "son des vidéos" : ""].filter(Boolean).join(" + ") || "muet"}</dd>
+        <dt>Posts</dt><dd>{chosen.length ? <span className="row" style={{ gap: 3 }}>{chosen.map((a) => <Net key={a.id} platform={a.platform} size="s" />)}</span> : "brouillons sans compte"}</dd>
+        <dt>Programmation</dt><dd>{f.schedule.enabled && chosen.length ? `dès le ${new Date(`${f.schedule.start}T12:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} à ${f.schedule.hour}, ${Number(f.schedule.every_days) === 1 ? "un par jour" : Number(f.schedule.every_days) === 7 ? "un par semaine" : `tous les ${f.schedule.every_days} jours`}` : "à faire vous-même"}</dd>
+      </dl>
+      {f.review && <span className="small muted">Vous validerez les extraits avant la fabrication.</span>}
+    </aside>
     </div>
   );
 }

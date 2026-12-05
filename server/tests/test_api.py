@@ -9,6 +9,7 @@ import io
 import os
 import tempfile
 from urllib.parse import parse_qs, urlsplit
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 import pytest
@@ -1814,3 +1815,25 @@ def test_project_languages_and_full_translation(client, project, monkeypatch):
         assert client.post("/api/v1/ai/draft", json={**draft, "language": "xx"}).status_code == 422
     finally:
         ok(client.put("/api/v1/admin/ai", json={"api_key": "", "model": "claude-opus-5-5"}))
+
+
+def test_search_filter_and_reschedule(client, project, accounts):
+    base = {"project_id": project["id"], "mode": "draft"}
+    a = ok(client.post("/api/v1/posts", json={**base, "body": "Tournoi 100% du dimanche", "account_ids": [accounts["x"]["id"]]}), 201)
+    b = ok(client.post("/api/v1/posts", json={**base, "body": "Autre chose", "account_ids": [accounts["facebook"]["id"]],
+                                              "overrides": {str(accounts["facebook"]["id"]): "Version tournoi Facebook"}}), 201)
+    url = f"/api/v1/posts?project_id={project['id']}"
+    assert {p["id"] for p in ok(client.get(url + "&q=TOURNOI"))} == {a["id"], b["id"]}
+    assert [p["id"] for p in ok(client.get(url + "&q=100%25"))] == [a["id"]]      # % pris à la lettre
+    assert ok(client.get(url + "&q=_")) == []
+    assert [p["id"] for p in ok(client.get(url + "&platform=x&q=tournoi"))] == [a["id"]]
+    when = (datetime.now(timezone.utc) + timedelta(days=2)).replace(microsecond=0)
+    moved = ok(client.patch(f"/api/v1/posts/{a['id']}/schedule", json={"scheduled_at": when.isoformat()}))
+    assert moved["status"] == "draft" and datetime.fromisoformat(moved["scheduled_at"]) == when
+    s = ok(client.post("/api/v1/posts", json={**base, "mode": "at", "body": "Programmé", "account_ids": [accounts["x"]["id"]],
+                                              "scheduled_at": when.isoformat()}), 201)
+    r = client.patch(f"/api/v1/posts/{s['id']}/schedule", json={"scheduled_at": "2020-01-01T10:00:00Z"})
+    assert r.status_code == 422
+    later = when + timedelta(days=1)
+    assert ok(client.patch(f"/api/v1/posts/{s['id']}/schedule", json={"scheduled_at": later.isoformat()}))["status"] == "scheduled"
+    assert client.patch("/api/v1/posts/999999/schedule", json={"scheduled_at": later.isoformat()}).status_code == 404
