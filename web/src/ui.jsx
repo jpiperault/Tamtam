@@ -3,6 +3,9 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 // --- Icônes (traits, couleur du texte)
 const PATHS = {
   home: <path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z" />,
+  down: <path d="M6 9l6 6 6-6" />,
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  bell: <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" />,
   dashboard: (
     <>
       <rect x="3" y="3" width="7" height="9" rx="1" />

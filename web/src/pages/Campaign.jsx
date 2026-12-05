@@ -133,7 +133,7 @@ export default function Campaign() {
           )}
           {done.failed.map((d) => <div key={d.title} className="notice danger small"><Icon name="alert" size={16} />{d.title} : {d.reason}</div>)}
           <div className="row"><a className="btn" href="#/calendrier"><Icon name="calendar" size={16} />Voir le calendrier</a>
-            {done.drafts.length > 0 && <a className="btn" href="#/?status=draft">Compléter les brouillons</a>}</div>
+            {done.drafts.length > 0 && <a className="btn" href="#/publications?status=draft">Compléter les brouillons</a>}</div>
         </div>
       )}
 

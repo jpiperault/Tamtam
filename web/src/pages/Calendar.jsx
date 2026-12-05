@@ -44,7 +44,7 @@ export default function Calendar() {
                 <div key={key} className={`day${key === today ? " today" : ""}`}>
                   <h4>{d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" })}{key === today && <span>auj.</span>}</h4>
                   {items.map((p) => (
-                    <a key={p.id} className="slot" href={p.status === "draft" || p.status === "scheduled" ? `#/nouveau/${p.id}` : "#/"}
+                    <a key={p.id} className="slot" href={p.status === "draft" || p.status === "scheduled" ? `#/nouveau/${p.id}` : "#/publications"}
                       style={p.status === "draft" ? { borderStyle: "dashed" } : undefined}>
                       <div className="pfs">
                         {p.targets.map((t) => <Net key={t.id} platform={t.platform} size="s" />)}

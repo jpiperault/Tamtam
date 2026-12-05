@@ -6,7 +6,7 @@ que chaque réseau vous ramène.
 ## Les mots à connaître
 
 - **Projet** : une appli, un site ou un produit à faire connaître. Chaque projet a ses propres comptes sociaux,
-  ses posts et ses statistiques. Le projet actif se choisit en haut de la barre latérale.
+  ses posts et ses statistiques. Le projet actif se choisit en haut à gauche de la page (son nom, avec une petite flèche).
 - **Compte connecté** : un compte Instagram, une Page Facebook, un compte X ou TikTok que Tamtam a le droit de
   publier pour vous. Vous donnez ce droit sur la page officielle du réseau ; Tamtam ne voit jamais votre mot de passe.
 - **Texte commun / texte adapté** : vous écrivez un texte pour tous les réseaux, puis vous pouvez l'adapter pour un
@@ -16,6 +16,21 @@ que chaque réseau vous ramène.
   **option** à cocher dans chaque post : sans elle, le lien direct vers votre page est publié (avec ses paramètres
   `utm_`, mais sans comptage des clics dans Tamtam). Vos outils de statistiques de site voient d'où vient chaque
   visite dans les deux cas.
+
+## Se repérer
+
+- **Accueil** (la première page) : ce qui demande votre attention (publications en échec, posts à valider,
+  commentaires à traiter), les posts programmés pour les 3 prochains jours et les chiffres des 7 derniers jours.
+  Cliquez sur un post à venir pour le modifier.
+- **Le menu de gauche** est rangé par usage : **Créer** (nouveau post, vidéo longue, campagne), **Planifier**
+  (calendrier, publications, en préparation), **Échanger** (boîte de réception), **Analyser** (statistiques) et
+  **Réglages** (comptes, projets, lien en bio, nouvelles versions).
+- **La barre du haut** : le projet actif (cliquez pour en changer), le bouton **Créer**, la cloche (ce qui est à
+  traiter) et votre initiale (profil, administration, aide, déconnexion). « Simulation » s'affiche quand rien n'est
+  publié pour de vrai.
+- **Sur téléphone**, le menu de gauche laisse place à des onglets en bas : Accueil, Calendrier, **Créer**, Boîte et
+  **Plus** (toutes les autres pages).
+- Les liens envoyés par courriel vers « #/?status=… » mènent toujours à la bonne liste de Publications.
 
 ## Premiers pas
 
@@ -719,7 +734,7 @@ cherchez `utm_source=facebook` dans les statistiques de votre site.
 
 ## État des connexions (administrateurs)
 
-Avant de publier en vrai, ouvrez **État des connexions** (menu du bas). Tamtam vérifie en direct :
+Avant de publier en vrai, ouvrez **État des connexions** (en bas du menu de gauche, ou dans le menu de votre initiale). Tamtam vérifie en direct :
 
 - l'**adresse publique** : en `https://` (obligatoire pour Meta, TikTok et Threads, qui viennent y chercher les
   médias) et joignable ;

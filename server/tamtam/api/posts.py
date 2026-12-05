@@ -218,7 +218,7 @@ def _review_alert(request: Request, post_id: int, author: str, project: str, bod
     s = request.app.state.settings
     excerpt = (body.strip().splitlines() or ["(texte adapté par réseau)"])[0][:140]
     notify.fire(request.app, "approval", f"📝 Tamtam : {author} propose un post pour {project}, à valider.\n"
-                                         f"« {excerpt} »\n{s.public_url}/#/?status=review")
+                                         f"« {excerpt} »\n{s.public_url}/#/publications?status=review")
 
 
 def _sched(body: PostIn) -> tuple[str, datetime | None]:

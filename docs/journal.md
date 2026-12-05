@@ -1,5 +1,23 @@
 # Journal
 
+## 1.23.0 — 5 décembre 2026
+
+- **Refonte, lot 1** : une page **Accueil** remplace Publications comme première page. Elle montre ce qui est à
+  traiter (échecs, posts à valider, commentaires), les posts des 3 prochains jours et les chiffres des 7 derniers
+  jours, avec des raccourcis pour créer.
+- **Menu rangé par usage** : Créer, Planifier, Échanger, Analyser, Réglages.
+- **Barre du haut** : choix du projet (menu avec les initiales de chaque projet), bouton **Créer**, cloche des choses
+  à traiter, menu du compte (profil, administration, aide, déconnexion).
+- **Téléphone** : onglets en bas (Accueil, Calendrier, Créer, Boîte, Plus) au lieu du menu qui prenait le haut de
+  l'écran.
+- Publications a maintenant sa propre adresse `#/publications`. Les anciennes adresses `#/?status=…` (courriels
+  déjà envoyés) y mènent toujours ; les nouveaux courriels utilisent la nouvelle.
+- Correction : ouvrir Publications avec un autre filtre depuis la cloche ou un lien met bien le filtre à jour.
+
+Vérifié : 117 tests, contrôles dans le navigateur sur ordinateur et écran de téléphone (menus, changement de projet,
+post programmé visible dans « À venir », anciennes adresses, aucun débordement, aucune erreur).
+**Pas encore vérifié** : sur un vrai téléphone et sur Hangar.
+
 ## 1.22.0 — 5 décembre 2026
 
 - **Musique dans les vidéos d'une série**, comme pour une vidéo promo : chaque vidéo courte reçoit un morceau de la

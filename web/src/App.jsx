@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { Icon, ToastProvider, useRun } from "./ui.jsx";
 import Login from "./pages/Login.jsx";
@@ -18,6 +18,7 @@ import Projects from "./pages/Projects.jsx";
 import Admin from "./pages/Admin.jsx";
 import Profile from "./pages/Profile.jsx";
 import Help from "./pages/Help.jsx";
+import Home from "./pages/Home.jsx";
 
 // Données partagées : utilisateur, projets, projet actif, règles des réseaux.
 const AppCtx = createContext(null);
@@ -52,20 +53,34 @@ export function parseHash(hash) {
   return { section: parts[0], id: parts[1], params: new URLSearchParams(query) };
 }
 
-const NAV = [
-  { href: "#/nouveau", key: "nouveau", label: "Nouveau post", icon: "edit" },
-  { href: "#/preparation", key: "preparation", label: "En préparation", icon: "copy" },
-  { href: "#/series", key: "series", label: "Vidéo longue", icon: "play" },
-  { href: "#/campagne", key: "campagne", label: "Campagne", icon: "sparkle" },
-  { href: "#/", key: "", label: "Publications", icon: "list" },
-  { href: "#/boite", key: "boite", label: "Boîte de réception", icon: "chat" },
-  { href: "#/calendrier", key: "calendrier", label: "Calendrier", icon: "calendar" },
-  { href: "#/bio", key: "bio", label: "Lien en bio", icon: "link" },
-  { href: "#/versions", key: "versions", label: "Nouvelles versions", icon: "download" },
-  { href: "#/comptes", key: "comptes", label: "Comptes", icon: "user" },
-  { href: "#/stats", key: "stats", label: "Statistiques", icon: "chart" },
-  { href: "#/projets", key: "projets", label: "Projets", icon: "folder" },
+// Menu groupé par usage : créer, planifier, échanger, analyser, régler.
+export const NAV = [
+  { group: null, items: [{ key: "", label: "Accueil", icon: "home" }] },
+  { group: "Créer", items: [
+    { key: "nouveau", label: "Nouveau post", icon: "edit" },
+    { key: "series", label: "Vidéo longue", icon: "play" },
+    { key: "campagne", label: "Campagne", icon: "sparkle" },
+  ] },
+  { group: "Planifier", items: [
+    { key: "calendrier", label: "Calendrier", icon: "calendar" },
+    { key: "publications", label: "Publications", icon: "list" },
+    { key: "preparation", label: "En préparation", icon: "copy" },
+  ] },
+  { group: "Échanger", items: [{ key: "boite", label: "Boîte de réception", icon: "chat" }] },
+  { group: "Analyser", items: [{ key: "stats", label: "Statistiques", icon: "chart" }] },
+  { group: "Réglages", items: [
+    { key: "comptes", label: "Comptes", icon: "user" },
+    { key: "projets", label: "Projets", icon: "folder" },
+    { key: "bio", label: "Lien en bio", icon: "link" },
+    { key: "versions", label: "Nouvelles versions", icon: "download" },
+  ] },
 ];
+export const CREATE = [
+  { href: "#/nouveau", label: "Post", hint: "Texte, images, vidéo", icon: "edit" },
+  { href: "#/series", label: "Vidéo longue", hint: "Découpée en vidéos courtes", icon: "play" },
+  { href: "#/campagne", label: "Campagne", hint: "Une série de posts", icon: "sparkle" },
+];
+const MAIN_TABS = ["", "calendrier", "boite"];
 
 function Mark() {
   return (
@@ -77,54 +92,173 @@ function Mark() {
   );
 }
 
-function Shell({ section, children }) {
-  const { me, projects, projectId, setProjectId, simulation, problems, toReview, inboxNew } = useApp();
+// Initiales d'un projet pour sa pastille : « Belote Express » → BE.
+export function initials(name) {
+  const w = (name || "?").trim().split(/\s+/);
+  return ((w[0]?.[0] || "") + (w[1]?.[0] || w[0]?.[1] || "")).toUpperCase();
+}
+
+// Menu déroulant : se ferme sur Échap, sur un clic ailleurs ou en suivant un lien.
+function Menu({ id, label, button, className = "", align = "left", children }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const out = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const key = (e) => { if (e.key === "Escape") { setOpen(false); ref.current?.querySelector("button")?.focus(); } };
+    const nav = () => setOpen(false);
+    document.addEventListener("mousedown", out);
+    document.addEventListener("keydown", key);
+    window.addEventListener("hashchange", nav);
+    return () => { document.removeEventListener("mousedown", out); document.removeEventListener("keydown", key); window.removeEventListener("hashchange", nav); };
+  }, [open]);
+  return (
+    <div className="menu-wrap" ref={ref}>
+      <button type="button" id={id} className={className} aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen((o) => !o)}>{button}</button>
+      {open && <div className={`pop ${align}`} role="menu" onClick={(e) => { if (e.target.closest("a, button")) setOpen(false); }}>{children}</div>}
+    </div>
+  );
+}
+
+function NavCount({ k }) {
+  const { problems, toReview, inboxNew } = useApp();
+  return <>
+    {k === "publications" && problems > 0 && <span className="nav-count" aria-label={`${problems} posts en échec`}>{problems}</span>}
+    {k === "publications" && toReview > 0 && <span className="nav-count review" aria-label={`${toReview} posts à valider`} title="Posts à valider">{toReview}</span>}
+    {k === "boite" && inboxNew > 0 && <span className="nav-count info" aria-label={`${inboxNew} commentaires à traiter`}>{inboxNew}</span>}
+  </>;
+}
+
+function NavLinks({ section, skip = [] }) {
+  return NAV.map((g) => {
+    const items = g.items.filter((n) => !skip.includes(n.key));
+    if (!items.length) return null;
+    return (
+      <React.Fragment key={g.group || "top"}>
+        {g.group && <div className="nav-group">{g.group}</div>}
+        {items.map((n) => (
+          <a key={n.key} href={`#/${n.key}`} className={`nav-link${section === n.key ? " active" : ""}`}
+            aria-current={section === n.key ? "page" : undefined}>
+            <Icon name={n.icon} />{n.label}<NavCount k={n.key} />
+          </a>
+        ))}
+      </React.Fragment>
+    );
+  });
+}
+
+function AdminLinks({ section }) {
+  const { me } = useApp();
+  return <>
+    {me.is_admin && <a href="#/etat" className={`nav-link${section === "etat" ? " active" : ""}`}><Icon name="check" />État des connexions</a>}
+    {me.is_admin && <a href="#/admin" className={`nav-link${section === "admin" ? " active" : ""}`}><Icon name="settings" />Administration</a>}
+    <a href="#/aide" className={`nav-link${section === "aide" ? " active" : ""}`}><Icon name="file" />Aide</a>
+  </>;
+}
+
+function TopBar() {
+  const { me, projects, project, setProjectId, simulation, problems, toReview, inboxNew } = useApp();
   const run = useRun();
   const logout = async () => {
     await run(() => api.post("/auth/logout"));
     window.dispatchEvent(new Event("tamtam:logout"));
   };
   const active = projects.filter((p) => !p.archived);
+  const alerts = problems + toReview + inboxNew;
+  return (
+    <header className="topbar">
+      <a className="mob-brand" href="#/" aria-label="Accueil"><Mark /></a>
+      <Menu id="project-menu" className="proj" label={`Projet actif : ${project?.name || "aucun"}. Changer de projet`}
+        button={<><span className="proj-av" aria-hidden="true">{initials(project?.name)}</span><span className="proj-name">{project?.name || "Aucun projet"}</span><Icon name="down" size={15} /></>}>
+        <div className="pop-title">Projets</div>
+        {active.map((p) => (
+          <button key={p.id} type="button" className="pop-item" role="menuitemradio" aria-checked={p.id === project?.id} onClick={() => setProjectId(p.id)}>
+            <span className="proj-av" aria-hidden="true">{initials(p.name)}</span><span className="grow">{p.name}</span>
+            {p.id === project?.id && <Icon name="check" size={15} />}
+          </button>
+        ))}
+        <div className="pop-sep" />
+        <a className="pop-item" href="#/projets"><Icon name="plus" size={15} />Gérer les projets</a>
+      </Menu>
+      <span className="grow" />
+      {simulation && <span className="chip warn sim-chip" title="Mode simulation : rien n'est publié pour de vrai.">Simulation</span>}
+      <Menu id="create-menu" className="btn primary create-top" label="Créer" align="right" button={<><Icon name="plus" size={16} />Créer</>}>
+        <div className="pop-title">Créer</div>
+        {CREATE.map((c) => <a key={c.href} className="pop-item" href={c.href}><Icon name={c.icon} /><span><b>{c.label}</b><br /><span className="small muted">{c.hint}</span></span></a>)}
+      </Menu>
+      <Menu id="bell" className="icon-btn" label={alerts ? `Notifications : ${alerts} à traiter` : "Notifications"} align="right"
+        button={<><Icon name="bell" />{alerts > 0 && <span className="dot" aria-hidden="true" />}</>}>
+        <div className="pop-title">À traiter</div>
+        {problems > 0 && <a className="pop-item" href="#/publications?status=problems"><Icon name="alert" /><span><b>{problems} en échec</b><br /><span className="small muted">Publications à corriger ou relancer</span></span></a>}
+        {toReview > 0 && <a className="pop-item" href="#/publications?status=review"><Icon name="check" /><span><b>{toReview} à valider</b><br /><span className="small muted">Posts proposés par l'équipe</span></span></a>}
+        {inboxNew > 0 && <a className="pop-item" href="#/boite"><Icon name="chat" /><span><b>{inboxNew} à traiter</b><br /><span className="small muted">Commentaires dans la boîte de réception</span></span></a>}
+        {!alerts && <p className="small muted" style={{ margin: 0, padding: "6px 10px 10px" }}>Rien à traiter pour ce projet.</p>}
+      </Menu>
+      <Menu id="me-menu" className="me" label="Mon compte" align="right" button={(me.name || me.email || "?")[0].toUpperCase()}>
+        <div className="pop-title" style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{me.name || me.email}</div>
+        <a className="pop-item" href="#/profil"><Icon name="user" />Mon profil</a>
+        {me.is_admin && <a className="pop-item" href="#/etat"><Icon name="check" />État des connexions</a>}
+        {me.is_admin && <a className="pop-item" href="#/admin"><Icon name="settings" />Administration</a>}
+        <a className="pop-item" href="#/aide"><Icon name="file" />Aide</a>
+        <div className="pop-sep" />
+        <button type="button" className="pop-item" onClick={logout}><Icon name="logout" />Se déconnecter</button>
+      </Menu>
+    </header>
+  );
+}
+
+// Téléphone : barre d'onglets en bas, « Créer » et « Plus » ouvrent une feuille.
+function TabBar({ section }) {
+  const { inboxNew } = useApp();
+  const [sheet, setSheet] = useState(null);
+  useEffect(() => {
+    if (!sheet) return undefined;
+    const close = () => setSheet(null);
+    const key = (e) => { if (e.key === "Escape") close(); };
+    window.addEventListener("hashchange", close);
+    document.addEventListener("keydown", key);
+    return () => { window.removeEventListener("hashchange", close); document.removeEventListener("keydown", key); };
+  }, [sheet]);
+  const tab = (k, label, icon, badge) => (
+    <a href={`#/${k}`} className={section === k ? "on" : ""} aria-current={section === k ? "page" : undefined}>
+      <Icon name={icon} />{label}{badge > 0 && <span className="badge">{badge}</span>}
+    </a>
+  );
+  return <>
+    <nav className="tabbar" aria-label="Navigation principale (téléphone)">
+      {tab("", "Accueil", "home")}
+      {tab("calendrier", "Calendrier", "calendar")}
+      <button type="button" className="plus" aria-label="Créer" onClick={() => setSheet("create")}><span><Icon name="plus" /></span>Créer</button>
+      {tab("boite", "Boîte", "chat", inboxNew)}
+      <button type="button" className={MAIN_TABS.includes(section) ? "" : "on"} onClick={() => setSheet("more")}><Icon name="menu" />Plus</button>
+    </nav>
+    {sheet && (
+      <div className="sheet-scrim" onClick={(e) => { if (e.target === e.currentTarget) setSheet(null); }}>
+        <div className="sheet" role="dialog" aria-label={sheet === "create" ? "Créer" : "Menu"}>
+          <div className="grab" />
+          {sheet === "create"
+            ? <><div className="nav-group">Créer</div>{CREATE.map((c) => <a key={c.href} className="nav-link" href={c.href}><Icon name={c.icon} /><span><b>{c.label}</b><br /><span className="small muted" style={{ fontWeight: 500 }}>{c.hint}</span></span></a>)}</>
+            : <><NavLinks section={section} skip={MAIN_TABS} /><div className="nav-group">Compte</div><AdminLinks section={section} />
+              <a href="#/profil" className={`nav-link${section === "profil" ? " active" : ""}`}><Icon name="user" />Mon profil</a></>}
+        </div>
+      </div>
+    )}
+  </>;
+}
+
+function Shell({ section, children }) {
   return (
     <div className="shell">
       <nav className="sidebar" aria-label="Navigation principale">
         <a className="brand" href="#/"><Mark /><b>Tamtam</b></a>
-        {simulation && <div className="sim-banner">Mode simulation : rien n'est publié pour de vrai.</div>}
-        <div className="project-pick">
-          <label className="label" htmlFor="project-pick">Projet actif</label>
-          <select id="project-pick" className="select" value={projectId ?? ""} onChange={(e) => setProjectId(Number(e.target.value))}>
-            {active.length === 0 && <option value="">Aucun projet</option>}
-            {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </div>
-        {NAV.map((n) => (
-          <a key={n.key} href={n.href} className={`nav-link${section === n.key ? " active" : ""}`}
-            aria-current={section === n.key ? "page" : undefined}>
-            <Icon name={n.icon} />
-            {n.label}
-            {n.key === "" && problems > 0 && <span className="nav-count" aria-label={`${problems} posts en échec`}>{problems}</span>}
-            {n.key === "boite" && inboxNew > 0 && <span className="nav-count info" aria-label={`${inboxNew} commentaires à traiter`}>{inboxNew}</span>}
-            {n.key === "" && toReview > 0 && <span className="nav-count review" aria-label={`${toReview} posts à valider`} title="Posts à valider">{toReview}</span>}
-          </a>
-        ))}
-        <div className="nav-foot">
-          {me.is_admin && (
-            <a href="#/etat" className={`nav-link${section === "etat" ? " active" : ""}`}><Icon name="check" />État des connexions</a>
-          )}
-          {me.is_admin && (
-            <a href="#/admin" className={`nav-link${section === "admin" ? " active" : ""}`}><Icon name="settings" />Administration</a>
-          )}
-          <a href="#/aide" className={`nav-link${section === "aide" ? " active" : ""}`}><Icon name="file" />Aide</a>
-          <a href="#/profil" className={`nav-link${section === "profil" ? " active" : ""}`}>
-            <Icon name="user" />
-            <span className="grow" style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{me.name || me.email}</span>
-          </a>
-          <button type="button" className="nav-link" style={{ border: 0, background: "none" }} onClick={logout}>
-            <Icon name="logout" />Se déconnecter
-          </button>
-        </div>
+        <NavLinks section={section} />
+        <div className="nav-foot"><AdminLinks section={section} /></div>
       </nav>
-      <main className="main">{children}</main>
+      <div className="main-col">
+        <TopBar />
+        <main className="main">{children}</main>
+      </div>
+      <TabBar section={section} />
     </div>
   );
 }
@@ -165,8 +299,11 @@ function Router({ route, n }) {
       return <Profile />;
     case "aide":
       return <Help />;
+    case "publications":
+      return <Posts key={n} />;
     default:
-      return <Posts />;
+      // Anciennes adresses « #/?status=… » (courriels déjà envoyés) : la liste des publications.
+      return params.get("status") ? <Posts key={n} /> : <Home />;
   }
 }
 

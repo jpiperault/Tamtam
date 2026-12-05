@@ -94,7 +94,7 @@ def fire(app, kind: str, text: str) -> None:
 
 def failure_text(public_url: str, platform: str, account: str, project: str, error: str) -> str:
     return (f"❌ Tamtam : échec de publication sur {LABELS.get(platform, platform)} ({account}), projet {project}.\n"
-            f"{error}\n{public_url}/#/?status=problems")
+            f"{error}\n{public_url}/#/publications?status=problems")
 
 
 def account_text(public_url: str, platform: str, account: str, project: str, error: str) -> str:

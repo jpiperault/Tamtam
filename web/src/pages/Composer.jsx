@@ -626,7 +626,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
     }
     setBusy(false);
     toast(done);
-    window.location.hash = m === "draft" ? "#/preparation" : review ? "#/?status=review" : "#/";
+    window.location.hash = m === "draft" ? "#/preparation" : review ? "#/publications?status=review" : "#/publications";
   };
   const otherPost = async () => {
     if (!versions.some((v) => v.id) && !auto.dirty) { toast("Ce post est encore vide : vous pouvez l'utiliser"); return; }
