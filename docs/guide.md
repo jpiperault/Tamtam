@@ -412,7 +412,8 @@ page.
    fichier part par morceaux : si la connexion coupe, choisissez à nouveau le même fichier, l'envoi reprend là où il
    s'était arrêté.
 2. **Les extraits** : Claude les choisit et écrit le texte affiché en haut de chaque vidéo et le texte de chaque post
-   (adapté à chaque réseau). Sans Claude, le **repérage automatique** prend les passages les plus animés, répartis sur
+   (adapté à chaque réseau, avec emojis et hashtags, comme un post classique). Choisissez le **ton** des posts.
+   Sans Claude, le **repérage automatique** prend les passages les plus animés, répartis sur
    toute la vidéo, sans texte. Choisissez le nombre (ou « selon la vidéo ») et la durée des extraits. Cochez **Me
    laisser valider les extraits** pour les revoir avant la fabrication.
 3. **L'apparence** : thème, format, logo et écran de fin, comme pour une vidéo promo. **Image entière** garde toute

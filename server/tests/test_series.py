@@ -97,6 +97,20 @@ def test_parse():
     assert blocks["properties"]["clips"]["items"]["required"]
 
 
+def test_post_writing_rules(monkeypatch):
+    """Les posts d'une série suivent les mêmes règles de rédaction que les posts classiques, avec le ton choisi."""
+    assert ai.WRITING_RULES in se.SYSTEM and ai.WRITING_RULES in ai.SYSTEM_PROMPT
+    assert "emoji" in se.SYSTEM and "hashtag" in se.SYSTEM
+    monkeypatch.setattr(se, "still_times", lambda an: [])
+    an = {"duration": 70, "width": 1280, "height": 720, "has_audio": True, "cuts": [], "loud": [1] * 70}
+    brief = {"name": "Jeu", "description": "Un jeu", "count": 0, "min_s": 12, "max_s": 25, "instructions": "",
+             "platforms": ["instagram", "tiktok"], "tone": "humour"}
+    text = se.build_content(Path("/nope.mp4"), an, brief)[-1]["text"]
+    assert f"<ton>{ai.TONES['humour']}</ton>" in text
+    brief.pop("tone")
+    assert f"<ton>{ai.TONES['']}</ton>" in se.build_content(Path("/nope.mp4"), an, brief)[-1]["text"]
+
+
 def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     pid, app = project["id"], client.app_ref
     if runner.unavailable():
@@ -133,8 +147,9 @@ def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     surl = f"/api/v1/projects/{pid}/series"
     assert client.post(surl, json={**body, "min_s": 20, "max_s": 10}).status_code == 422
     assert client.post(surl, json={**body, "account_ids": [], "schedule": {"enabled": True}}).status_code == 422
-    s = ok(client.post(surl, json=body), 201)
-    assert s["status"] == "queued" and s["settings"]["schedule"]["start"]
+    assert client.post(surl, json={**body, "tone": "agressif"}).status_code == 422
+    s = ok(client.post(surl, json={**body, "tone": "humour"}), 201)
+    assert s["status"] == "queued" and s["settings"]["schedule"]["start"] and s["settings"]["tone"] == "humour"
 
     async def analyse():
         row = await series_api.claim(app.state.pool)

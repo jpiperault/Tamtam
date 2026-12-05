@@ -182,6 +182,7 @@ class SeriesIn(BaseModel):
     cta: str = Field(default="Téléchargez l'appli", max_length=60)
     fit: str = Field(default="auto", pattern="^(auto|remplir)$")      # remplir : recadrer une vidéo large
     instructions: str = Field(default="", max_length=2000)
+    tone: str = Field(default="", pattern="^(|enthousiaste|pro|decontracte|humour)$")   # comme les posts classiques
     theme: str = ""                              # vide : thème par défaut du projet ; « mien » : Mon thème
     format: str = Field(default="", pattern="^(|carre|paysage)$")
     logo_id: int | None = None
@@ -533,7 +534,8 @@ async def analyse_one(app, s: dict) -> None:
     await _set(app, s["id"], analysis=an, progress=40)
     platforms = _platforms(accounts) or ["instagram"]
     brief = {"name": project["name"], "description": project["description"], "count": st["count"],
-             "min_s": st["min_s"], "max_s": st["max_s"], "instructions": st["instructions"], "platforms": platforms}
+             "min_s": st["min_s"], "max_s": st["max_s"], "instructions": st["instructions"], "platforms": platforms,
+             "tone": st.get("tone", "")}
     real = st["mode"] == "claude" and bool(ai_settings["api_key_enc"])
     note, source = "", "repérage automatique"
     if real:

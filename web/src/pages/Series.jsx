@@ -57,7 +57,7 @@ function NewSeries({ project, onCreated }) {
   const status = useLoad(() => api.get("/videos/status"), []);
   const fileRef = useRef(null);
   const [sending, setSending] = useState(null);
-  const [f, setF] = useState({ media_id: null, mode: "claude", count: 0, min_s: 12, max_s: 25, review: false, end_screen: true,
+  const [f, setF] = useState({ media_id: null, mode: "claude", tone: "", count: 0, min_s: 12, max_s: 25, review: false, end_screen: true,
     cta: "Téléchargez l'appli", fit: "auto", instructions: "", theme: "", format: "", logo_id: null, account_ids: [],
     tiktok: { privacy_level: "", allow_comment: true, allow_duet: false, allow_stitch: false }, youtube_privacy: "public",
     schedule: { enabled: true, start: tomorrow(), hour: "18:00", every_days: 1 } });
@@ -105,7 +105,10 @@ function NewSeries({ project, onCreated }) {
           <label className="field">Durée min. (s)<input className="input" type="number" min={8} max={30} value={f.min_s} onChange={(e) => set({ min_s: e.target.value })} /></label>
           <label className="field">Durée max. (s)<input className="input" type="number" min={8} max={30} value={f.max_s} onChange={(e) => set({ max_s: e.target.value })} /></label>
         </div>
-        {f.mode === "claude" && <label className="field">Consigne pour Claude (facultatif)<textarea id="series-instructions" className="textarea" rows={2} maxLength={2000} value={f.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder="Ex. : privilégier les actions spectaculaires, ton humoristique, en anglais…" /></label>}
+        {f.mode === "claude" && <label className="field">Ton des posts<select id="series-tone" className="select" value={f.tone} onChange={(e) => set({ tone: e.target.value })}>
+          <option value="">Selon le projet</option><option value="enthousiaste">Enthousiaste</option><option value="pro">Pro</option>
+          <option value="decontracte">Décontracté</option><option value="humour">Humour</option></select></label>}
+        {f.mode === "claude" && <label className="field">Consigne pour Claude (facultatif)<textarea id="series-instructions" className="textarea" rows={2} maxLength={2000} value={f.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder="Ex. : privilégier les actions spectaculaires, parler du mode coop, en anglais…" /></label>}
         <label className="check small"><input type="checkbox" id="series-review" checked={f.review} onChange={(e) => set({ review: e.target.checked })} /><span>Me laisser valider les extraits avant de fabriquer les vidéos</span></label>
       </div>
       <div className="field"><span className="label">3. L'apparence</span>

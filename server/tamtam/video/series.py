@@ -138,19 +138,24 @@ bout (une question, un enjeu, une réaction). Pas d'emoji. Il ne répète pas ce
 - focus_x : où se passe l'action, de 0 (à gauche) à 1 (à droite), pour recadrer une vidéo large en vertical. 0.5 \
 dans le doute.
 
-Règles des posts :
+Règles des posts (un post par extrait, publié avec sa vidéo) :
+- Ce sont de vrais posts, aussi soignés qu'un post écrit à part, pas une simple ligne de résumé : une accroche \
+qui donne envie de regarder, ce qui se passe dans l'extrait (le moment fort, la réaction, l'enjeu), le lien avec \
+l'appli ou le jeu d'après la présentation, puis un appel à l'action.
+- Mets-y de la vie : 1 à 3 emojis bien placés, et les hashtags prévus pour chaque réseau dans les règles ci-dessous.
 - common : le texte commun du post, utilisable tel quel sur tous les réseaux visés (le plus contraint fixe la \
-longueur, sauf X qui a toujours sa propre version) ; il présente l'extrait et l'appli ou le jeu, avec 2 à 4 hashtags \
-pertinents à la fin.
-- versions : une version adaptée pour chaque réseau visé de la liste <reseaux>, et uniquement ceux-là, en respectant \
-la longueur indiquée.
-- Chaque post est différent des autres : ils seront publiés à quelques jours d'écart.
-- N'invente rien : ni fonction, ni chiffre, ni avis, ni prix. Appuie-toi sur la présentation et sur les images.
+longueur, sauf X qui a toujours sa propre version).
+- versions : une version adaptée pour chaque réseau visé de la liste <reseaux>, et uniquement ceux-là, en suivant \
+les règles de ce réseau et en respectant la longueur indiquée.
+- Chaque post est différent des autres (accroche, angle, hashtags) : ils seront publiés à quelques jours d'écart.
+- Respecte le ton demandé dans <ton>.
 - Si une image montre une information personnelle (nom réel, numéro, adresse, conversation) ou un contenu réservé \
 aux adultes, écarte ce passage et signale-le dans note.
 - Écris dans la langue de la présentation, sauf consigne contraire.
 
-note : une ou deux phrases si quelque chose mérite l'attention de l'utilisateur ; sinon vide."""
+note : une ou deux phrases si quelque chose mérite l'attention de l'utilisateur ; sinon vide.
+
+""" + ai.WRITING_RULES
 
 
 def schema(platforms: list[str]) -> dict:
@@ -184,7 +189,8 @@ def build_content(path: Path, an: dict, brief: dict) -> list[dict]:
                    + "\n</changements_de_plan_s>\n\n<volume_par_seconde>\n(0 = calme, 9 = le plus fort de la vidéo)\n"
                    + "\n".join(rows) + "\n</volume_par_seconde>\n\n<reseaux>\n"
                    + json.dumps(ai.constraints(brief["platforms"], False, ["video"]), ensure_ascii=False)
-                   + "\n</reseaux>\n\n<appli>\n" + json.dumps(info, ensure_ascii=False, indent=1) + "\n</appli>\n\n"
+                   + "\n</reseaux>\n\n<ton>" + ai.TONES.get(brief.get("tone", ""), ai.TONES[""]) + "</ton>\n\n"
+                   "<appli>\n" + json.dumps(info, ensure_ascii=False, indent=1) + "\n</appli>\n\n"
                    "<consigne>\n" + (brief["instructions"].strip() or "(aucune)") + "\n</consigne>\n\n"
                    "Choisis les extraits et renvoie le JSON demandé."})
     return blocks
@@ -214,7 +220,7 @@ def parse(raw: str, platforms: list[str]) -> tuple[list[Clip], str]:
 async def choose(api_key: str, model: str, content: list[dict], brief: dict) -> tuple[list[Clip], str, dict]:
     system = SYSTEM.replace("{min_s}", str(brief["min_s"])).replace("{max_s}", str(brief["max_s"]))
     msg = await ai._call(ai.get_client(api_key), model, dict(
-        max_tokens=24000, system=system, messages=[{"role": "user", "content": content}],
+        max_tokens=64000, system=system, messages=[{"role": "user", "content": content}],
         output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema(brief["platforms"])}}))
     if msg.stop_reason == "refusal":
         raise ai.AIError("Claude a refusé cette demande : revoyez la présentation du projet ou la vidéo")

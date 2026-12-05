@@ -1,5 +1,15 @@
 # Journal
 
+## 1.19.1 — 5 décembre 2026
+
+- **Posts d'une vidéo longue mieux écrits** : Claude suit maintenant les mêmes règles que pour un post classique
+  (accroche, emojis, hashtags et longueur propres à chaque réseau, appel à l'action). Chaque post raconte son extrait
+  et parle de l'appli ou du jeu, au lieu d'une seule ligne.
+- **Choix du ton** (Selon le projet, Enthousiaste, Pro, Décontracté, Humour) au moment de découper la vidéo, comme
+  pour les campagnes.
+- Technique : règles de rédaction partagées (`ai.WRITING_RULES`), champ `tone` facultatif dans `POST
+  /projects/{id}/series` (l'appli Android n'a rien à changer), réponse de Claude jusqu'à 64 000 jetons.
+
 ## 1.19.0 — 5 décembre 2026
 
 - **Vidéo longue → plusieurs posts** (page « Vidéo longue ») : une vidéo de 1 à 20 minutes est découpée en 2 à 8
