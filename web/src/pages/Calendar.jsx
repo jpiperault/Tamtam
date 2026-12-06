@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { api } from "../api.js";
 import { useApp } from "../App.jsx";
 import { Icon, Loading, Net, Seg, useLoad, useToast } from "../ui.jsx";
+import { RescheduleDialog } from "./TimePicks.jsx";
 
 // Calendrier : semaine ou mois, posts déplaçables à la souris, créneaux libres du projet.
 function monday(d) {
@@ -26,10 +27,11 @@ function sameTimeOn(src, dayKey) {
   return new Date(y, m - 1, d, s.getHours(), s.getMinutes());
 }
 
-function Slot({ p, compact, onDragStart }) {
+function Slot({ p, compact, onDragStart, onMove }) {
   const movable = MOVABLE.includes(p.status);
   const label = p.status === "draft" ? "Brouillon · " : p.status === "failed" ? "Échec · " : p.status === "review" ? "À valider · " : "";
   return (
+    <div className="slot-wrap">
     <a className={`slot st-${p.status}${compact ? " compact" : ""}`} href={movable ? `#/nouveau/${p.id}` : "#/publications"}
       draggable={movable} onDragStart={(e) => onDragStart(e, p)} data-post={p.id}
       title={movable ? "Glissez sur un autre jour pour changer la date" : undefined}>
@@ -40,6 +42,8 @@ function Slot({ p, compact, onDragStart }) {
       </div>
       {!compact && <span className="t">{label}{p.body || "(texte par réseau)"}</span>}
     </a>
+    {movable && <button type="button" className="slot-move" aria-label="Changer la date" title="Changer la date" onClick={() => onMove(p)}><Icon name="move" size={13} /></button>}
+    </div>
   );
 }
 
@@ -50,6 +54,8 @@ export default function Calendar() {
   const [anchor, setAnchor] = useState(() => new Date());
   const [over, setOver] = useState(null);
   const [moved, setMoved] = useState({});      // id → nouvelle date, affichée avant la réponse du serveur
+  const [moving, setMoving] = useState(null);  // post dont on change la date dans la fenêtre
+  const closeMove = useCallback(() => setMoving(null), []);
   const setMode = (m) => { setModeRaw(m); try { localStorage.setItem("tamtam:cal", m); } catch { /* sans mémoire */ } };
   const [start, end] = useMemo(() => {
     if (mode === "semaine") { const s = monday(anchor); return [s, new Date(s.getFullYear(), s.getMonth(), s.getDate() + 7)]; }
@@ -117,7 +123,7 @@ export default function Calendar() {
   return (
     <>
       <div className="page-head">
-        <div><h1>{title}</h1><p>{project.name} · glissez un post sur un autre jour pour changer sa date.</p></div>
+        <div><h1>{title}</h1><p>{project.name} · glissez un post sur un autre jour, ou touchez <Icon name="move" size={13} /> pour changer sa date.</p></div>
         <div className="row">
           <Seg label="Affichage" value={mode} onChange={setMode} options={[{ value: "semaine", label: "Semaine" }, { value: "mois", label: "Mois" }]} />
           <div className="row" style={{ gap: 4 }}>
@@ -138,7 +144,7 @@ export default function Calendar() {
               return (
                 <div key={key} className={`day${key === today ? " today" : ""}${over === key ? " over" : ""}`} data-day={key} {...dropProps(key)}>
                   <h4>{d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" })}{key === today && <span>auj.</span>}</h4>
-                  {items.map((p) => <Slot key={p.id} p={p} onDragStart={onDragStart} />)}
+                  {items.map((p) => <Slot key={p.id} p={p} onDragStart={onDragStart} onMove={setMoving} />)}
                   {free.map((s) => (
                     <a key={s.time} className="free-slot" href={`#/nouveau?date=${key}T${s.time}`} title="Créneau du projet encore libre">
                       <Icon name="plus" size={13} />{s.time}<span>créneau libre</span></a>
@@ -159,13 +165,14 @@ export default function Calendar() {
             return (
               <div key={key} className={`mday${out ? " out" : ""}${key === today ? " today" : ""}${over === key ? " over" : ""}`} data-day={key} {...dropProps(key)}>
                 <a className="mday-n" href={key >= today ? `#/nouveau?date=${key}` : undefined} title={key >= today ? "Programmer ce jour-là" : undefined}>{d.getDate()}</a>
-                {items.slice(0, 3).map((p) => <Slot key={p.id} p={p} compact onDragStart={onDragStart} />)}
+                {items.slice(0, 3).map((p) => <Slot key={p.id} p={p} compact onDragStart={onDragStart} onMove={setMoving} />)}
                 {items.length > 3 && <button type="button" className="mday-more" onClick={() => { setAnchor(d); setMode("semaine"); }}>+{items.length - 3} autres</button>}
               </div>
             );
           })}
         </div>
       )}
+      {moving && <RescheduleDialog post={moving} onClose={closeMove} onDone={reload} />}
       {(project.slots || []).length === 0 && mode === "semaine" && data && (
         <p className="small muted" style={{ marginTop: 12 }}>Astuce : ajoutez des créneaux de publication dans <a href="#/projets">Projets</a> ; les créneaux libres s'afficheront ici.
           Les heures qui marchent le mieux sont dans <a href="#/stats">Statistiques</a>.</p>

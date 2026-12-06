@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
 import { parseHash, useApp } from "../App.jsx";
 import { fmtDateTime } from "../rules.js";
 import { langName } from "../versions.js";
+import { RescheduleDialog } from "./TimePicks.jsx";
 import { Chip, Icon, Loading, NETWORKS, Net, ORDER, POST_STATUS, Seg, TARGET_STATUS, useLoad, useRun, useToast } from "../ui.jsx";
 
+const PAGE = 50;
 const FILTERS = [
   { value: "", label: "Tout" },
   { value: "upcoming", label: "À venir" },
@@ -19,6 +21,8 @@ export function PostRow({ post, onChange }) {
   const { me } = useApp();
   const [confirm, setConfirm] = useState(false);
   const [rejecting, setRejecting] = useState(null);
+  const [moving, setMoving] = useState(false);
+  const closeMove = useCallback(() => setMoving(false), []);
   const approve = async () => { if (await run(() => api.post(`/posts/${post.id}/approve`), "Post validé : il partira à l'heure prévue")) onChange(); };
   const reject = async () => { if (await run(() => api.post(`/posts/${post.id}/reject`, { note: rejecting }), "Post refusé : il redevient un brouillon")) { setRejecting(null); onChange(); } };
   const [tone, label] = POST_STATUS[post.status] || ["neutral", post.status];
@@ -79,6 +83,8 @@ export function PostRow({ post, onChange }) {
           <button type="button" className="btn small" onClick={() => setRejecting("")}>Refuser</button>
         </>}
         {editable && <a className="btn small" href={`#/nouveau/${post.id}`}><Icon name="edit" size={14} />Modifier</a>}
+        {editable && <button type="button" className="btn small post-move" onClick={() => setMoving(true)}><Icon name="calendar" size={14} />Changer la date</button>}
+        {moving && <RescheduleDialog post={post} onClose={closeMove} onDone={onChange} />}
         {(post.status === "failed" || post.status === "partial") && <button type="button" className="btn small" onClick={retry}><Icon name="refresh" size={14} />Réessayer</button>}
         {(post.status === "done" || post.status === "partial") && <a className="btn small" href={`#/nouveau?recycle=${post.id}`} title="Republier ce post dans une nouvelle version rédigée par Claude"><Icon name="sparkle" size={14} />Recycler</a>}
         <a className="btn small" href={`#/nouveau?copy=${post.id}`} title="Créer un nouveau post à partir de celui-ci"><Icon name="copy" size={14} />Dupliquer</a>
@@ -120,11 +126,13 @@ export default function Posts() {
   const [platform, setPlatform] = useState("");
   const [picked, setPicked] = useState(() => new Set());
   const [hidden, setHidden] = useState(() => new Set());
+  const [pages, setPages] = useState(1);
   useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 250); return () => clearTimeout(t); }, [q]);
   const { data, error, reload } = useLoad(
-    () => api.get(`/posts?project_id=${projectId}${filter ? `&status=${filter}` : ""}${term ? `&q=${encodeURIComponent(term)}` : ""}${platform ? `&platform=${platform}` : ""}`),
-    [projectId, filter, term, platform]);
-  useEffect(() => setPicked(new Set()), [projectId, filter, term, platform]);
+    () => api.get(`/posts?project_id=${projectId}&limit=${PAGE * pages}${filter ? `&status=${filter}` : ""}${term ? `&q=${encodeURIComponent(term)}` : ""}${platform ? `&platform=${platform}` : ""}`),
+    [projectId, filter, term, platform, pages]);
+  useEffect(() => { setPicked(new Set()); setPages(1); }, [projectId, filter, term, platform]);
+  const more = (data || []).length >= PAGE * pages;
   // Rafraîchit tant qu'une publication est en cours.
   const busy = (data || []).some((p) => p.status === "publishing" || (p.status === "scheduled" && new Date(p.scheduled_at) < new Date(Date.now() + 60e3)));
   useEffect(() => {
@@ -188,6 +196,7 @@ export default function Posts() {
               <PostRow post={p} onChange={reload} />
             </div>
           ))}
+          {more && <div className="load-more"><button type="button" id="posts-more" className="btn" onClick={() => setPages((n) => n + 1)}>Afficher {PAGE} posts de plus</button></div>}
         </div>
       )}
       {sel.length > 0 && (

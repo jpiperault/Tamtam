@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
-import { Chip, Dialog, Icon, useRun } from "../ui.jsx";
+import { Chip, Dialog, Icon, Loading, useLoad, useRun } from "../ui.jsx";
 
 // Bibliothèque de musiques des vidéos promo, commune à tous les projets.
 
@@ -125,6 +125,21 @@ function Compose({ lib, onChange }) {
 }
 
 export function MusicDialog({ lib, onChange, onClose }) {
+  return <Dialog title="Musiques" onClose={onClose}><MusicLibrary lib={lib} onChange={onChange} /></Dialog>;
+}
+
+// Page « Musiques » du menu : la même bibliothèque, en pleine page.
+export default function MusicPage() {
+  const { data, error, reload } = useLoad(() => api.get("/music"), []);
+  return (
+    <>
+      <div className="page-head"><div><h1>Musiques</h1><p>Bibliothèque commune à tous les projets, pour les vidéos promo et les vidéos longues.</p></div></div>
+      {!data ? <Loading error={error} /> : <div className="card" style={{ maxWidth: 860 }}><MusicLibrary lib={data} onChange={reload} /></div>}
+    </>
+  );
+}
+
+function MusicLibrary({ lib, onChange }) {
   const run = useRun();
   const [f, setF] = useState(EMPTY);
   const [file, setFile] = useState(null);
@@ -140,7 +155,6 @@ export function MusicDialog({ lib, onChange, onClose }) {
     if (r) { setF(EMPTY); setFile(null); fileRef.current.value = ""; onChange(); }
   };
   return (
-    <Dialog title="Musiques" onClose={onClose}>
       <div className="stack">
         <p className="small muted" style={{ margin: 0 }}>Ces morceaux servent pour les vidéos de tous les projets. Claude ne les entend pas : il choisit d'après l'ambiance et la description.</p>
         <Compose lib={lib} onChange={onChange} />
@@ -175,7 +189,6 @@ export function MusicDialog({ lib, onChange, onClose }) {
         {lib.tracks.length === 0 ? <div className="empty small">Aucun morceau pour l'instant.</div>
           : lib.tracks.map((t) => <Track key={t.id} t={t} lib={lib} onChange={onChange} />)}
       </div>
-    </Dialog>
   );
 }
 

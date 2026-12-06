@@ -6,6 +6,7 @@ import { Chip, Dialog, Icon, Loading, NETWORKS, Net, ORDER, Seg, useRun, useToas
 import { LibraryDialog, TranslateBar, VisualDialog, appendSnippet } from "./ComposerTools.jsx";
 import { VideoDialog } from "./VideoDialog.jsx";
 import { PrepStrip } from "./Preparation.jsx";
+import { TimePicks } from "./TimePicks.jsx";
 import { settled, useAutosave, useLive } from "../useAutosave.js";
 import { EDITABLE, FOLLOW, FOLLOW_LABELS, TT_EMPTY, addLanguage, applyTranslation, groupPayload, isEmpty, isGrouped, isStale, langName, newVersion,
   originOf, payload, snapshot, sourceText, timeOf, toTranslate, tooClose, translationItems, value, withCredit, ytFor } from "../versions.js";
@@ -315,7 +316,7 @@ function fromGroup(posts, accounts, projectId) {
   return list.map((v) => ({ ...v, saved: JSON.stringify(groupPayload(v, origin, accounts, projectId, false)) }));
 }
 
-export default function Composer({ editId, copyId, recycleId, date }) {
+export default function Composer({ editId, copyId, recycleId, date, promo = false }) {
   const { project, projectId, rules, me } = useApp();
   const review = rules.approval_required && !me?.is_admin;
   const run = useRun();
@@ -340,7 +341,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
   const [picker, setPicker] = useState(false);
   const [library, setLibrary] = useState(false);
   const [visual, setVisual] = useState(false);
-  const [video, setVideo] = useState(false);
+  const [video, setVideo] = useState(promo);
   const closeVideo = useCallback(() => setVideo(false), []);
   const [languages, setLanguages] = useState([]);
   useEffect(() => { api.get("/ai/languages").then(setLanguages).catch(() => {}); }, []);
@@ -886,6 +887,7 @@ export default function Composer({ editId, copyId, recycleId, date }) {
                 </select>
               )}
               {mode === "at" && <input id="post-when" className="input" type="datetime-local" style={{ width: "auto" }} value={when} onChange={(e) => setWhen(e.target.value)} />}
+              {mode === "at" && <TimePicks value={when} onPick={setWhen} />}
               {mode === "queue" && (slotCount === 0
                 ? <span className="small muted">Ce projet n'a pas de créneaux. <a href="#/projets">Les définir dans Projets</a></span>
                 : multi ? <span className="small" id="next-slot">Chaque langue prend un créneau libre différent.</span> : <span className="small" id="next-slot">{nextSlot ? <>Prochain créneau libre : <b>{fmtDateTime(nextSlot)}</b></> : nextSlot === null ? "Aucun créneau libre" : "…"}</span>)}

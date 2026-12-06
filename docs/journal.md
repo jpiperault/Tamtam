@@ -1,5 +1,22 @@
 # Journal
 
+## 1.25.0 — 5 décembre 2026
+
+- **Changer la date au doigt** : bouton à flèches sur chaque post du calendrier (toujours visible sur téléphone, au
+  survol sur ordinateur) et bouton **Changer la date** dans Publications. Une fenêtre propose les heures, puis
+  **Annuler** reste possible.
+- **Vidéo promo** et **Musiques** dans le menu (et Vidéo promo dans le bouton Créer).
+- **Heures proposées** sous « Programmer » : prochains créneaux libres du projet et meilleurs moments d'après les
+  statistiques, en un clic.
+- **Publications** : 50 posts à la fois avec **Afficher 50 posts de plus**. La liste se charge en quelques requêtes au
+  lieu d'une série de requêtes par post (plus rapide avec beaucoup de posts).
+- Technique : `offset` dans `GET /posts` (tri stable par date puis identifiant).
+
+Vérifié : tests du serveur (dont un nouveau pour la pagination et le contenu identique à la lecture d'un post),
+contrôles dans le navigateur : menu, page Musiques, Vidéo promo, heures proposées, « Afficher plus », changer la date
+depuis Publications, au doigt dans le calendrier puis Annuler, téléphone sans débordement, aucune erreur.
+**Pas encore vérifié** : sur un vrai téléphone et sur Hangar.
+
 ## 1.24.0 — 5 décembre 2026
 
 Refonte, lots 2 et 3.

@@ -1837,3 +1837,15 @@ def test_search_filter_and_reschedule(client, project, accounts):
     later = when + timedelta(days=1)
     assert ok(client.patch(f"/api/v1/posts/{s['id']}/schedule", json={"scheduled_at": later.isoformat()}))["status"] == "scheduled"
     assert client.patch("/api/v1/posts/999999/schedule", json={"scheduled_at": later.isoformat()}).status_code == 404
+
+
+def test_posts_paging(client, project, accounts):
+    base = {"project_id": project["id"], "mode": "draft", "account_ids": [accounts["x"]["id"]]}
+    made = [ok(client.post("/api/v1/posts", json={**base, "body": f"Page {i}"}), 201)["id"] for i in range(5)]
+    url = f"/api/v1/posts?project_id={project['id']}&q=Page"
+    first = [p["id"] for p in ok(client.get(url + "&limit=3"))]
+    rest = [p["id"] for p in ok(client.get(url + "&limit=3&offset=3"))]
+    assert len(first) == 3 and len(rest) == 2 and set(first + rest) == set(made)
+    full = ok(client.get(url + "&limit=1"))[0]
+    assert full == ok(client.get(f"/api/v1/posts/{full['id']}"))      # même contenu que la lecture d'un seul post
+    assert full["targets"][0]["platform"] == "x" and full["versions"] == [] and full["translation_stale"] is False

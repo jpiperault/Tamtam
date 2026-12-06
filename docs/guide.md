@@ -22,9 +22,11 @@ que chaque réseau vous ramène.
 - **Accueil** (la première page) : ce qui demande votre attention (publications en échec, posts à valider,
   commentaires à traiter), les posts programmés pour les 3 prochains jours et les chiffres des 7 derniers jours.
   Cliquez sur un post à venir pour le modifier.
-- **Le menu de gauche** est rangé par usage : **Créer** (nouveau post, vidéo longue, campagne), **Planifier**
-  (calendrier, publications, en préparation), **Échanger** (boîte de réception), **Analyser** (statistiques) et
-  **Réglages** (comptes, projets, lien en bio, nouvelles versions).
+- **Le menu de gauche** est rangé par usage : **Créer** (nouveau post, vidéo promo, vidéo longue, campagne),
+  **Planifier** (calendrier, publications, en préparation), **Échanger** (boîte de réception), **Analyser**
+  (statistiques) et **Réglages** (comptes, projets, lien en bio, musiques, nouvelles versions).
+- **Vidéo promo** ouvre un nouveau post directement sur la fabrication de la vidéo : la vidéo finie s'ajoute au
+  post. **Musiques** montre la bibliothèque de morceaux en pleine page (la même que le bouton « Mes musiques »).
 - **La barre du haut** : le projet actif (cliquez pour en changer), le bouton **Créer**, la cloche (ce qui est à
   traiter) et votre initiale (profil, administration, aide, déconnexion). « Simulation » s'affiche quand rien n'est
   publié pour de vrai.
@@ -47,6 +49,8 @@ que chaque réseau vous ramène.
    **Programmer**.
 4. **Publications** : suivez l'envoi réseau par réseau. Un réseau en échec affiche la raison et un bouton
    **Réessayer** (les réseaux déjà publiés ne sont pas republiés).
+   La liste montre 50 posts ; **Afficher 50 posts de plus** en bas pour remonter plus loin. **Changer la date**
+   (sur un post brouillon, programmé ou à valider) ouvre une petite fenêtre avec les heures proposées.
    Cherchez un post par son texte, gardez un seul réseau (pastilles à droite de la recherche), et cochez plusieurs
    posts pour les **supprimer** ou les **réessayer** d'un coup. Après une suppression, **Annuler** (6 secondes) remet
    les posts : rien n'est effacé avant.
@@ -75,7 +79,9 @@ Si un bouton « Connecter » est grisé, l'application de ce réseau n'est pas e
   TikTok 9:16 (plein écran), X 16:9 (paysage). Facebook garde l'image d'origine. Votre fichier n'est pas modifié ;
   l'aperçu à droite montre le résultat. Même sans la case, une image qu'Instagram refuserait (plus haute que 4:5 ou
   plus large que 1,91:1) est recadrée automatiquement pour Instagram.
-- **Quand** : « Maintenant », « Programmer » (date et heure au choix) ou **« Prochain créneau »** : le post prend le
+- **Quand** : « Maintenant », « Programmer » (date et heure au choix ; des **heures proposées** s'affichent dessous :
+  en vert les prochains créneaux libres du projet, en bleu les meilleurs moments d'après vos statistiques, un clic
+  remplit la date) ou **« Prochain créneau »** : le post prend le
   premier créneau libre du projet (voir ci-dessous), affiché sous les boutons.
 
 ### Préparer plusieurs posts en parallèle
@@ -675,7 +681,10 @@ jour choisi ; en vue Mois, cliquez sur le numéro du jour. Cliquer un post progr
 
 - **Changer la date à la souris** : glissez un post (brouillon, programmé ou à valider) sur un autre jour. Il garde
   son heure. **Annuler** dans le message qui s'affiche remet l'ancienne date. Un post ne peut pas aller sur un jour
-  passé (sauf un brouillon). Sur téléphone, le glisser-déposer ne marche pas : ouvrez le post et changez la date.
+  passé (sauf un brouillon).
+- **Sur téléphone** (ou sans souris) : touchez le petit bouton à flèches en bas à droite d'un post. Une fenêtre
+  permet de choisir la nouvelle date, avec les heures proposées, puis **Déplacer** (Annuler possible ensuite). Sur
+  ordinateur, le bouton apparaît au survol du post.
 - **Créneaux libres** : en vue Semaine, les créneaux du projet (page Projets) encore libres s'affichent en pointillés
   verts. Un clic ouvre un nouveau post à ce jour et à cette heure.
 

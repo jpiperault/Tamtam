@@ -19,6 +19,7 @@ import Admin from "./pages/Admin.jsx";
 import Profile from "./pages/Profile.jsx";
 import Help from "./pages/Help.jsx";
 import Home from "./pages/Home.jsx";
+import MusicPage from "./pages/Music.jsx";
 
 // Données partagées : utilisateur, projets, projet actif, règles des réseaux.
 const AppCtx = createContext(null);
@@ -58,7 +59,8 @@ export const NAV = [
   { group: null, items: [{ key: "", label: "Accueil", icon: "home" }] },
   { group: "Créer", items: [
     { key: "nouveau", label: "Nouveau post", icon: "edit" },
-    { key: "series", label: "Vidéo longue", icon: "play" },
+    { key: "promo", label: "Vidéo promo", icon: "film" },
+    { key: "series", label: "Vidéo longue", icon: "scissors" },
     { key: "campagne", label: "Campagne", icon: "sparkle" },
   ] },
   { group: "Planifier", items: [
@@ -72,12 +74,14 @@ export const NAV = [
     { key: "comptes", label: "Comptes", icon: "user" },
     { key: "projets", label: "Projets", icon: "folder" },
     { key: "bio", label: "Lien en bio", icon: "link" },
+    { key: "musiques", label: "Musiques", icon: "music" },
     { key: "versions", label: "Nouvelles versions", icon: "download" },
   ] },
 ];
 export const CREATE = [
   { href: "#/nouveau", label: "Post", hint: "Texte, images, vidéo", icon: "edit" },
-  { href: "#/series", label: "Vidéo longue", hint: "Découpée en vidéos courtes", icon: "play" },
+  { href: "#/promo", label: "Vidéo promo", hint: "Claude écrit le scénario", icon: "film" },
+  { href: "#/series", label: "Vidéo longue", hint: "Découpée en vidéos courtes", icon: "scissors" },
   { href: "#/campagne", label: "Campagne", hint: "Une série de posts", icon: "sparkle" },
 ];
 const MAIN_TABS = ["", "calendrier", "boite"];
@@ -384,6 +388,11 @@ function Router({ route, n }) {
       return <Composer key={`${n}:${projectId}`} editId={id ? Number(id) : null}
         copyId={params.get("copy") ? Number(params.get("copy")) : null}
         recycleId={params.get("recycle") ? Number(params.get("recycle")) : null} date={params.get("date")} />;
+    case "promo":
+      // Nouveau post qui s'ouvre sur la fabrication d'une vidéo promo : la vidéo finie arrive dans le post.
+      return <Composer key={`${n}:${projectId}`} promo />;
+    case "musiques":
+      return <MusicPage />;
     case "preparation":
       return <Preparation />;
     case "series":
@@ -461,7 +470,7 @@ function Authed({ me, setMe }) {
   if (projects === null || rules === null) return <div className="empty">Chargement…</div>;
   const project = projects.find((p) => p.id === projectId) || null;
   const ctx = { me, setMe, projects, project, projectId, setProjectId, refreshProjects, rules, simulation, problems, toReview, inboxNew };
-  const needsProject = !project && !["projets", "admin", "profil", "aide", "etat"].includes(route.section);
+  const needsProject = !project && !["projets", "admin", "profil", "aide", "etat", "musiques"].includes(route.section);
   return (
     <AppCtx.Provider value={ctx}>
       <Shell section={route.section}>

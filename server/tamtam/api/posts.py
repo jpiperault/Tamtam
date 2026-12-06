@@ -84,35 +84,50 @@ async def content_hash(conn, post_id: int) -> str:
     return hashlib.sha256(json.dumps([post["body"] if post else "", parts]).encode()).hexdigest()
 
 
-async def _versions(conn, post: dict) -> tuple[list[dict], bool]:
-    """Toutes les versions linguistiques du post (lui compris), et vrai si sa traduction est à revoir."""
-    if not post["group_id"]:
-        return [], False
-    rows = await fetchall(conn, "SELECT id, language, status, scheduled_at, source_hash IS NULL AS original FROM posts "
-                                "WHERE group_id=%s ORDER BY (source_hash IS NULL) DESC, id", (post["group_id"],))
-    origin = next((r["id"] for r in rows if r["original"]), None)
-    stale = bool(post["source_hash"] and origin and post["source_hash"] != await content_hash(conn, origin))
-    return rows, stale
-
-
-async def _post_full(conn, post_id: int) -> dict | None:
-    post = await fetchone(conn, "SELECT p.*, u.name AS author FROM posts p LEFT JOIN users u ON u.id=p.created_by "
-                                "WHERE p.id=%s", (post_id,))
-    if not post:
-        return None
-    post["targets"] = await fetchall(conn, """
-        SELECT t.id, t.platform, t.social_account_id, t.body_override, t.options, t.status, t.external_url, t.error, t.attempts,
-               t.published_at, t.not_before, a.name AS account_name, a.handle AS account_handle,
+async def _posts_full(conn, ids: list[int]) -> list[dict]:
+    """Posts complets (comptes, médias, versions linguistiques) lus en quelques requêtes, dans l'ordre de `ids`."""
+    if not ids:
+        return []
+    rows = await fetchall(conn, "SELECT p.*, u.name AS author FROM posts p LEFT JOIN users u ON u.id=p.created_by "
+                                "WHERE p.id = ANY(%s)", (ids,))
+    by_id = {r["id"]: r for r in rows}
+    for r in rows:
+        r["targets"], r["media"] = [], []
+    for t in await fetchall(conn, """
+        SELECT t.post_id, t.id, t.platform, t.social_account_id, t.body_override, t.options, t.status, t.external_url, t.error,
+               t.attempts, t.published_at, t.not_before, a.name AS account_name, a.handle AS account_handle,
                a.simulated, l.code AS link_code, COALESCE(l.clicks, 0) AS clicks
         FROM post_targets t LEFT JOIN social_accounts a ON a.id=t.social_account_id
         LEFT JOIN links l ON l.post_target_id=t.id
-        WHERE t.post_id=%s ORDER BY array_position(%s::text[], t.platform)""", (post_id, list(platforms.PLATFORMS)))
-    post["media"] = [{"id": m["id"], "kind": m["kind"], "url": f"/m/{m['token']}{m['ext']}", "filename": m["filename"],
-                      "duration_s": m["duration_s"], "ai_music": m["ai_music"], "width": m["width"], "height": m["height"]}
-                     for m in await fetchall(conn, "SELECT m.* FROM post_media pm JOIN media m ON m.id=pm.media_id "
-                                                   "WHERE pm.post_id=%s ORDER BY pm.position", (post_id,))]
-    post["versions"], post["translation_stale"] = await _versions(conn, post)
-    return post
+        WHERE t.post_id = ANY(%s) ORDER BY t.post_id, array_position(%s::text[], t.platform)""",
+                                (ids, list(platforms.PLATFORMS))):
+        by_id[t.pop("post_id")]["targets"].append(t)
+    for m in await fetchall(conn, "SELECT pm.post_id, m.* FROM post_media pm JOIN media m ON m.id=pm.media_id "
+                                  "WHERE pm.post_id = ANY(%s) ORDER BY pm.post_id, pm.position", (ids,)):
+        by_id[m["post_id"]]["media"].append({
+            "id": m["id"], "kind": m["kind"], "url": f"/m/{m['token']}{m['ext']}", "filename": m["filename"],
+            "duration_s": m["duration_s"], "ai_music": m["ai_music"], "width": m["width"], "height": m["height"]})
+    groups = {r["group_id"] for r in rows if r["group_id"]}
+    versions: dict = {}
+    if groups:
+        for v in await fetchall(conn, "SELECT id, group_id, language, status, scheduled_at, source_hash IS NULL AS original "
+                                      "FROM posts WHERE group_id = ANY(%s) ORDER BY (source_hash IS NULL) DESC, id",
+                                (list(groups),)):
+            versions.setdefault(v.pop("group_id"), []).append(v)
+    hashes: dict[int, str] = {}
+    for r in rows:
+        r["versions"], r["translation_stale"] = versions.get(r["group_id"], []) if r["group_id"] else [], False
+        origin = next((v["id"] for v in r["versions"] if v["original"]), None)
+        if r["source_hash"] and origin:
+            if origin not in hashes:
+                hashes[origin] = await content_hash(conn, origin)
+            r["translation_stale"] = r["source_hash"] != hashes[origin]
+    return [by_id[i] for i in ids if i in by_id]
+
+
+async def _post_full(conn, post_id: int) -> dict | None:
+    found = await _posts_full(conn, [post_id])
+    return found[0] if found else None
 
 
 async def _keep_notes(conn, body: PostIn, post_id: int) -> None:
@@ -325,7 +340,7 @@ async def reject_post(post_id: int, body: RejectIn, user=Depends(admin_user), co
 
 @router.get("/posts")
 async def list_posts(project_id: int | None = None, status: str | None = None, start: datetime | None = None,
-                     end: datetime | None = None, limit: int = 100, q: str = "", platform: str = "",
+                     end: datetime | None = None, limit: int = 100, offset: int = 0, q: str = "", platform: str = "",
                      user=Depends(current_user), conn=Depends(get_conn)):
     where, params = [], []
     if q.strip():       # recherche dans le texte commun et les textes adaptés
@@ -355,10 +370,10 @@ async def list_posts(project_id: int | None = None, status: str | None = None, s
         where.append("COALESCE(scheduled_at, created_at) < %s")
         params.append(end)
     sql = "SELECT id FROM posts" + (" WHERE " + " AND ".join(where) if where else "")
-    sql += " ORDER BY COALESCE(scheduled_at, created_at) DESC LIMIT %s"
-    params.append(max(1, min(limit, 500)))
+    sql += " ORDER BY COALESCE(scheduled_at, created_at) DESC, id DESC LIMIT %s OFFSET %s"
+    params += [max(1, min(limit, 500)), max(0, offset)]
     ids = [r["id"] for r in await fetchall(conn, sql, params)]
-    return [await _post_full(conn, i) for i in ids]
+    return await _posts_full(conn, ids)
 
 
 @router.get("/posts/{post_id}")
