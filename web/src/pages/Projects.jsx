@@ -75,13 +75,43 @@ function LanguagesDialog({ project, onClose, onSaved }) {
   );
 }
 
+// Nom du projet dans d'autres langues (ex. « Think You Know…? » pour l'anglais) : Claude et les vidéos le reprennent.
+function NamesField({ names, setNames }) {
+  const [all, setAll] = useState([]);
+  useEffect(() => { api.get("/ai/languages").then(setAll).catch(() => {}); }, []);
+  const free = all.filter((l) => !names.some((n) => n.code === l.code));
+  const put = (i, k, v) => setNames(names.map((n, j) => (j === i ? { ...n, [k]: v } : n)));
+  return (
+    <div className="field"><span className="label">Nom dans d'autres langues (si l'appli a un nom traduit)</span>
+      <div className="stack" style={{ gap: 6 }}>
+        {names.map((n, i) => (
+          <div key={i} className="row name-row" style={{ gap: 6 }}>
+            <select className="select" style={{ width: "auto" }} aria-label="Langue" value={n.code} onChange={(e) => put(i, "code", e.target.value)}>
+              {all.filter((l) => l.code === n.code || !names.some((x) => x.code === l.code)).map((l) => <option key={l.code} value={l.code}>{langName(l.code)}</option>)}
+            </select>
+            <input className="input grow" maxLength={80} aria-label={`Nom en ${langName(n.code)}`} value={n.name} onChange={(e) => put(i, "name", e.target.value)} />
+            <button type="button" className="btn ghost small" aria-label={`Retirer ${langName(n.code)}`} onClick={() => setNames(names.filter((_, j) => j !== i))}><Icon name="close" size={12} /></button>
+          </div>
+        ))}
+        {free.length > 0 && <button type="button" id="p-name-add" className="btn small" style={{ alignSelf: "flex-start" }}
+          onClick={() => setNames([...names, { code: (free.find((l) => l.code === "en") || free[0]).code, name: "" }])}><Icon name="plus" size={14} />Ajouter une langue</button>}
+      </div>
+    </div>
+  );
+}
+
 function ProjectForm({ initial, onClose, onSaved }) {
   const run = useRun();
   const [f, setF] = useState(initial || { name: "", url: "", description: "", color: "#0E6E5C" });
+  const [names, setNames] = useState(Object.entries(initial?.names || {}).map(([code, name]) => ({ code, name })));
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const save = async (e) => {
     e.preventDefault();
     const body = { name: f.name, url: f.url, description: f.description, color: f.color };
+    if (initial) {      // langue retirée = nom vide, pour que le serveur l'efface
+      body.names = Object.fromEntries(Object.keys(initial.names || {}).map((c) => [c, ""]));
+      for (const n of names) if (n.name.trim()) body.names[n.code] = n.name.trim();
+    }
     const r = await run(() => (initial ? api.patch(`/projects/${initial.id}`, body) : api.post("/projects", body)),
       initial ? "Projet enregistré" : "Projet créé");
     if (r) onSaved(r);
@@ -90,6 +120,7 @@ function ProjectForm({ initial, onClose, onSaved }) {
     <Dialog title={initial ? "Modifier le projet" : "Nouveau projet"} onClose={onClose}>
       <form className="stack" onSubmit={save}>
         <Field label="Nom (appli, site, produit)"><input id="p-name" className="input" required maxLength={80} value={f.name} onChange={set("name")} /></Field>
+        {initial && <NamesField names={names} setNames={setNames} />}
         <Field label="Adresse principale (lien proposé par défaut dans les posts)">
           <input id="p-url" className="input" type="url" placeholder="https://" value={f.url} onChange={set("url")} />
         </Field>

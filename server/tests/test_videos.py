@@ -221,10 +221,16 @@ def test_claude(client, project, files, monkeypatch):  # noqa: F811
         made = r["videos"][0]
         assert made["look"]["theme"] == "bd" and made["scenario"]["style"] == "punch"      # style connu d'Android
         assert re.search(r'"themes_recents": \[\s*"', texts[-1]) and '"theme_impose": ""' in texts[-1]
+        assert made["language"] == "en"
+        ok(client.patch(f"/api/v1/projects/{pid}", json={"names": {"en": "Think You Know"}}))
+        ok(client.post(url, json=body), 201)
+        assert '"nom": "Think You Know"' in [b["text"] for b in calls[1][1]["messages"][0]["content"]
+                                              if b["type"] == "text"][-1]
         ok(client.put("/api/v1/admin/ai", json={**settings, "daily_limit": 0}))
-        assert client.post(url, json=body).status_code == 429 and len(calls) == 1
+        assert client.post(url, json=body).status_code == 429 and len(calls) == 2
     finally:
         ok(client.put("/api/v1/admin/ai", json={**settings, "api_key": ""}))
+        ok(client.patch(f"/api/v1/projects/{pid}", json={"names": {"en": ""}}))
 
 
 @db

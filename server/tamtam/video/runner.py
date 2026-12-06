@@ -143,7 +143,7 @@ async def render_one(app, v: dict) -> None:
     info, error = None, ""
     try:
         async with pool.connection() as conn:
-            cur = await conn.execute("SELECT p.name, p.color, p.font_token, p.font_ext, m.token, m.ext FROM projects p "
+            cur = await conn.execute("SELECT p.name, p.names, p.color, p.font_token, p.font_ext, m.token, m.ext FROM projects p "
                                      "LEFT JOIN media m "
                                      "ON m.id=%s AND m.project_id=p.id WHERE p.id=%s", (v["logo_id"], v["project_id"]))
             p = await cur.fetchone()
@@ -182,7 +182,7 @@ async def render_one(app, v: dict) -> None:
         if not p:
             return
         media = {k: {**m, "file": files[m["media_id"]]} for k, m in v["media"].items() if m["media_id"] in files}
-        project = {"name": p["name"], "color": p["color"], "logo_file": p["token"] + p["ext"] if p["token"] else ""}
+        project = {"name": (p["names"] or {}).get(v.get("language") or "") or p["name"], "color": p["color"], "logo_file": p["token"] + p["ext"] if p["token"] else ""}
         out = work / "video.mp4"
 
         async def progress(n: int) -> None:

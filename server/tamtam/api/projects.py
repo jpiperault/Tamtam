@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from psycopg.types.json import Jsonb
 
 from .. import media as media_mod, slots as slots_mod
-from ..ai import LANGUAGES
+from ..ai import LANGUAGES, NAME_MAX
 from ..video import fonts, look as look_mod, proofs
 from ..video.look import Look
 from .common import current_user, fetchall, fetchone, get_conn, project_or_404, update_row
@@ -41,8 +41,26 @@ class ProjectPatch(BaseModel):
     reviews: str | None = Field(default=None, max_length=3000)        # avis saisis, un par ligne (vidéos)
     figures: str | None = Field(default=None, max_length=3000)        # chiffres saisis, un par ligne (vidéos)
     video_theme: str | None = Field(default=None, max_length=20)      # thème des nouvelles vidéos (voir MINE)
+    names: dict[str, str] | None = Field(default=None, max_length=10)  # nom par langue : {"en": "Think You Know…?"}
 
 MINE = "mien"       # video_theme : « Mon thème » du projet
+
+
+def _clean_names(current: dict[str, str], names: dict[str, str]) -> dict[str, str]:
+    """Nom par langue, fusionné avec l'existant : langue absente = inchangée, nom vide = langue retirée,
+    80 caractères au plus."""
+    out = dict(current)
+    for code, value in names.items():
+        if code not in LANGUAGES:
+            raise HTTPException(422, "langue non prise en charge")
+        value = " ".join((value or "").split())
+        if len(value) > NAME_MAX:
+            raise HTTPException(422, f"nom trop long ({NAME_MAX} caractères au plus)")
+        if value:
+            out[code] = value
+        else:
+            out.pop(code, None)
+    return out
 
 
 def _check_url(url: str | None) -> None:
@@ -71,7 +89,7 @@ async def create_project(body: ProjectIn, user=Depends(current_user), conn=Depen
 
 @router.patch("/projects/{project_id}")
 async def patch_project(project_id: int, body: ProjectPatch, user=Depends(current_user), conn=Depends(get_conn)):
-    await project_or_404(conn, project_id)
+    current = await project_or_404(conn, project_id)
     data = body.model_dump(exclude_unset=True)
     _check_url(data.get("url"))
     if "name" in data:
@@ -88,6 +106,8 @@ async def patch_project(project_id: int, body: ProjectPatch, user=Depends(curren
         if any(code not in LANGUAGES for code in langs):
             raise HTTPException(422, "langue non prise en charge")
         data["languages"] = Jsonb(langs)
+    if "names" in data:
+        data["names"] = Jsonb(_clean_names(current.get("names") or {}, data["names"] or {}))
     for key in ("reviews", "figures"):
         if key in data:
             data[key] = "\n".join(proofs.lines(data[key] or ""))
@@ -97,7 +117,7 @@ async def patch_project(project_id: int, body: ProjectPatch, user=Depends(curren
             raise HTTPException(422, "thème inconnu")
     await update_row(conn, "projects", project_id, data,
                      {"name", "url", "description", "color", "archived", "slots", "languages", "reviews", "figures",
-                      "video_theme"})
+                      "video_theme", "names"})
     await conn.commit()
     return await project_or_404(conn, project_id)
 

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from test_api import URL, accounts, client, login, ok, png_bytes, project  # noqa: F401 - fixtures partagées
-from tamtam import ai
+from tamtam import ai, slots
 from tamtam.api import series as series_api
 from tamtam.video import clips, music as music_mod, runner, scenario as sc, series as se
 
@@ -181,6 +181,9 @@ def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     surl = f"/api/v1/projects/{pid}/series"
     assert client.post(surl, json={**body, "min_s": 20, "max_s": 10}).status_code == 422
     assert client.post(surl, json={**body, "account_ids": [], "schedule": {"enabled": True}}).status_code == 422
+    no_slots = {**body, "schedule": {"enabled": True, "mode": "slots"}}
+    assert "créneaux" in client.post(surl, json=no_slots).json()["detail"]      # projet sans créneaux
+    assert client.post(surl, json={**body, "schedule": {"enabled": True, "mode": "x"}}).status_code == 422
     assert client.post(surl, json={**body, "tone": "agressif"}).status_code == 422
     assert client.post(surl, json={**body, "language": "klingon"}).status_code == 422
     s = ok(client.post(surl, json={**body, "tone": "humour"}), 201)
@@ -225,6 +228,29 @@ def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     assert [w.hour for w in when] == [18, 18, 18] and [(b - a).days for a, b in zip(when, when[1:])] == [2, 2]
     post = ok(client.get(f"/api/v1/posts/{s['items'][0]['post']['id']}"))
     assert [x["kind"] for x in post["media"]] == ["video"]      # la vidéo a été ajoutée à son post
+
+    # Mode « créneaux » : chaque post prend le créneau libre suivant du projet, sans heure déjà prise.
+    ok(client.patch(f"/api/v1/projects/{pid}", json={"slots": [{"day": d, "time": "09:15"} for d in range(7)]}))
+    first_slot = slots.upcoming([{"day": d, "time": "09:15"} for d in range(7)], "Europe/Paris", set(),
+                                datetime.now(timezone.utc), 1)[0]
+    other = ok(client.post("/api/v1/posts", json={"project_id": pid, "mode": "at", "body": "Déjà là",
+                                                  "scheduled_at": first_slot.isoformat(),
+                                                  "account_ids": [accounts["x"]["id"]]}), 201)
+
+    async def back_to_draft():
+        async with app.state.pool.connection() as conn:
+            await conn.execute("UPDATE posts SET status='draft', scheduled_at=NULL WHERE series_id=%s", (s["id"],))
+            await conn.execute("UPDATE video_series SET settings=jsonb_set(settings, '{schedule,mode}', '\"slots\"') "
+                               "WHERE id=%s", (s["id"],))
+
+    client.portal.call(back_to_draft)
+    r = ok(client.post(f"/api/v1/series/{s['id']}/schedule"))
+    assert r["schedule_note"].startswith("3 post(s) programmé(s)"), r["schedule_note"]
+    when = sorted(datetime.fromisoformat(i["post"]["scheduled_at"]) for i in r["items"])
+    assert [w.astimezone(PARIS).strftime("%H:%M") for w in when] == ["09:15"] * 3
+    assert when[0] == first_slot + timedelta(days=1) and [(b - a).days for a, b in zip(when, when[1:])] == [1, 1]
+    ok(client.delete(f"/api/v1/posts/{other['id']}"))
+    ok(client.patch(f"/api/v1/projects/{pid}", json={"slots": []}))
 
     assert all(i["music"] is None for i in s["items"])      # bibliothèque vide : seulement le son de la vidéo
 

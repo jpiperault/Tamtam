@@ -25,7 +25,7 @@ MAX_QUEUED = 20
 ACTIVE = ("queued", "rendering")
 MAX_SONGS = 60      # morceaux présentés à Claude
 COLS = "id, project_id, scenario, media, logo_id, source, notes, status, progress, error, result_id, created_at, " \
-       "music, post_id, attach_note, look"
+       "music, post_id, attach_note, look, language"
 
 
 def video_out(v: dict, result: dict | None = None) -> dict:
@@ -150,7 +150,7 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
             conn, "SELECT id, title, author, license, source_url, mood, description, duration_s, bpm FROM music "
                   "ORDER BY created_at DESC, id DESC LIMIT %s", (MAX_SONGS,))}
     await conn.commit()      # pas de transaction ouverte pendant la lecture des vidéos et l'appel à Claude
-    brief = {"name": project["name"], "description": project["description"], "cta": ai.cta_for(body.cta, body.language),
+    brief = {"name": ai.name_for(project, body.language), "description": project["description"], "cta": ai.cta_for(body.cta, body.language),
              "language": body.language,
              "duration": body.duration, "instructions": body.instructions,
              "recent": list(dict.fromkeys(recent)), "theme": body.theme,
@@ -204,10 +204,10 @@ async def make_scenarios(project_id: int, body: ScenariosIn, request: Request, u
             rejected += 1
             continue
         v = await fetchone(conn, "INSERT INTO videos(project_id, scenario, media, logo_id, source, notes, created_by, "
-                                 f"music, look) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {COLS}",
+                                 f"music, look, language) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {COLS}",
                            (project_id, Jsonb(x.model_dump()), Jsonb(media), body.logo_id, source, Jsonb(notes),
                             user["id"], Jsonb(music_mod.choice(tracks[song])) if song in tracks else None,
-                            Jsonb(mine or Look(theme=theme).model_dump())))
+                            Jsonb(mine or Look(theme=theme).model_dump()), body.language))
         out.append(video_out(v))
     await conn.commit()
     if not out:

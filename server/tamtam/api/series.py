@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
-from .. import ai, log, media as media_mod
+from .. import ai, log, media as media_mod, slots as slots_mod
 from ..video import clips, look as look_mod, music as music_mod, runner, scenario as sc, series as se
 from ..video.look import Look
 from .ai import _settings, _used_today
@@ -169,6 +169,7 @@ class ScheduleIn(BaseModel):
     start: date | None = None                   # premier jour (par défaut : demain)
     hour: str = Field(default="18:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     every_days: int = Field(default=1, ge=1, le=14)
+    mode: str = Field(default="days", pattern="^(days|slots)$")   # slots : chaque post prend le créneau libre suivant
 
 
 class SeriesIn(BaseModel):
@@ -296,6 +297,9 @@ async def create_series(project_id: int, body: SeriesIn, request: Request, user=
             raise HTTPException(422, "un des comptes choisis n'appartient pas à ce projet")
     if body.schedule.enabled and not accounts:
         raise HTTPException(422, "choisissez les comptes où publier, ou décochez la programmation")
+    if body.schedule.enabled and body.schedule.mode == "slots" and not project["slots"]:
+        raise HTTPException(422, "ce projet n'a pas de créneaux de publication : ajoutez-en (Projets → Créneaux) ou "
+                                 "choisissez « tous les N jours »")
     if body.mode == "claude":
         s = await _settings(conn)
         if not s["api_key_enc"] and not state.settings.simulation:
@@ -313,7 +317,7 @@ async def create_series(project_id: int, body: SeriesIn, request: Request, user=
     settings = body.model_dump(mode="json")
     settings["media_id"], settings["media_ids"] = ids[0], ids
     title = (m["filename"] or "Vidéo longue")[:180] + (f" + {len(ids) - 1} autre(s)" if len(ids) > 1 else "")
-    if not settings["schedule"]["start"]:
+    if not settings["schedule"]["start"] and settings["schedule"]["mode"] != "slots":
         settings["schedule"]["start"] = (date.today() + timedelta(days=1)).isoformat()
     s = await fetchone(conn, f"INSERT INTO video_series(project_id, media_id, media_ids, title, settings, created_by) "
                              f"VALUES (%s,%s,%s,%s,%s,%s) RETURNING {COLS}, created_by",
@@ -462,10 +466,11 @@ async def produce(conn, s: dict) -> None:
         await conn.execute("UPDATE posts SET series_id=%s WHERE id=%s", (s["id"], post_id))
         await conn.execute(
             "INSERT INTO videos(project_id, scenario, media, logo_id, source, notes, created_by, look, series_id, clip, "
-            "post_id, music, status, queued_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued', "
+            "post_id, music, language, status, queued_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued', "
             "now() + make_interval(secs => %s))",
             (s["project_id"], Jsonb(x.model_dump()), Jsonb(media), st["logo_id"], s["source"] or "série", Jsonb(notes),
-             s["created_by"], Jsonb(look), s["id"], n, post_id, Jsonb(music_mod.choice(song)) if song else None, n / 1000))
+             s["created_by"], Jsonb(look), s["id"], n, post_id, Jsonb(music_mod.choice(song)) if song else None,
+             st.get("language", ai.VIDEO_LANGUAGE), n / 1000))
     await conn.execute("UPDATE video_series SET status='producing', progress=0 WHERE id=%s", (s["id"],))
 
 
@@ -484,6 +489,23 @@ async def _post_in(conn, post: dict, when: datetime) -> PostIn:
                   mode="at", scheduled_at=when)
 
 
+async def _slot_times(conn, s: dict, st: dict, ready: list[dict], taken: list[dict], tz: str) -> list[datetime]:
+    """Créneaux libres du projet pour les posts prêts, comme une campagne : à partir de maintenant (ou du premier
+    jour choisi), après le dernier post déjà programmé de la série, sans prendre une heure déjà occupée."""
+    from zoneinfo import ZoneInfo
+
+    project = await project_or_404(conn, s["project_id"])
+    after = datetime.now(timezone.utc)
+    if st.get("start"):
+        after = max(after, datetime.combine(date.fromisoformat(st["start"]), datetime.min.time(),
+                                            tzinfo=ZoneInfo(tz)).astimezone(timezone.utc) - timedelta(minutes=2))
+    if taken:
+        after = max(after, taken[0]["scheduled_at"].astimezone(timezone.utc))
+    own = {p["scheduled_at"] for p in ready if p["scheduled_at"]}
+    busy = await slots_mod.taken(conn, s["project_id"]) - own
+    return slots_mod.upcoming(project["slots"], tz, busy, after, len(ready))
+
+
 async def schedule(conn, s: dict, user: dict, tz: str) -> str:
     """Programme les brouillons de la série qui ont leur vidéo. Renvoie ce qui n'a pas pu l'être (texte vide sinon)."""
     st = s["settings"]["schedule"]
@@ -500,14 +522,20 @@ async def schedule(conn, s: dict, user: dict, tz: str) -> str:
             problems.append(f"Post {len(ready) + len(problems) + 1} : sa vidéo n'est pas prête ou pas ajoutée.")
             continue
         ready.append(p)
-    first = date.fromisoformat(st["start"]) if st.get("start") else date.today() + timedelta(days=1)
     taken = await fetchall(conn, "SELECT scheduled_at FROM posts WHERE series_id=%s AND status IN "
                                  "('scheduled','review','publishing','done') AND scheduled_at IS NOT NULL "
                                  "ORDER BY scheduled_at DESC LIMIT 1", (s["id"],))
-    if taken:      # programmation reprise : à la suite des posts déjà programmés de la série
-        last = taken[0]["scheduled_at"].astimezone(timezone.utc)
-        first = max(first, (last + timedelta(days=st["every_days"])).date())
-    times = se.post_times(len(ready), first, st["hour"], st["every_days"], tz)
+    if st.get("mode") == "slots":
+        times = await _slot_times(conn, s, st, ready, taken, tz)
+        if len(times) < len(ready):
+            problems.append(f"{len(ready) - len(times)} post(s) sans créneau libre : ajoutez des créneaux au projet "
+                            "puis relancez la programmation.")
+    else:
+        first = date.fromisoformat(st["start"]) if st.get("start") else date.today() + timedelta(days=1)
+        if taken:      # programmation reprise : à la suite des posts déjà programmés de la série
+            last = taken[0]["scheduled_at"].astimezone(timezone.utc)
+            first = max(first, (last + timedelta(days=st["every_days"])).date())
+        times = se.post_times(len(ready), first, st["hour"], st["every_days"], tz)
     done = 0
     for p, when in zip(ready, times):
         body = await _post_in(conn, p, when)
@@ -596,7 +624,7 @@ async def analyse_one(app, s: dict) -> None:
         raise ValueError(f"les vidéos durent plus de {se.MAX_TOTAL_S // 60} min en tout : retirez-en une")
     await _set(app, s["id"], analysis={"videos": ans})
     platforms = _platforms(accounts) or ["instagram"]
-    brief = {"name": project["name"], "description": project["description"], "count": st["count"],
+    brief = {"name": ai.name_for(project, st.get("language", ai.VIDEO_LANGUAGE)), "description": project["description"], "count": st["count"],
              "min_s": st["min_s"], "max_s": st["max_s"], "instructions": st["instructions"], "platforms": platforms,
              "tone": st.get("tone", ""), "language": st.get("language", ai.VIDEO_LANGUAGE), "videos": len(ans)}
     real = st["mode"] == "claude" and bool(ai_settings["api_key_enc"])

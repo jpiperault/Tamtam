@@ -158,6 +158,11 @@ restent liés et se préparent ensemble dans « Nouveau post ».
 4. Vérifiez le **récapitulatif** (heure et comptes de chaque langue), puis enregistrez. Toutes les langues affichées
    sont enregistrées ensemble : s'il y a une erreur dans l'une, rien n'est enregistré.
 
+**Nom traduit.** Si l'appli porte un autre nom dans une langue (« T'es chaud en… ? » devient « Think You Know…? » en
+anglais), ouvrez **Projets → Modifier** et utilisez **Ajouter une langue** sous le nom. Claude reprend ce nom dans les
+posts, les traductions, les réponses aux commentaires et les vidéos de cette langue ; l'écran de fin des vidéos
+l'affiche aussi. Pour les autres langues, c'est le nom principal qui sert.
+
 **Bon à savoir**
 
 - **Comptes** : un compte réglé sur une langue (page Comptes) est choisi d'office pour cette langue et retiré de
@@ -469,8 +474,10 @@ côté du bouton. **Retour** ou un clic sur une étape déjà faite permet de re
    vidéos** (coché : la musique baisse quand on entend le jeu ; décoché : seule la musique). **Mes musiques** ouvre la
    bibliothèque pour ajouter ou composer des morceaux (voir « Ajouter de la musique à une vidéo »).
 4. **Les posts** : cochez les comptes. Avec **Programmer les posts automatiquement**, chaque post est programmé quand
-   toutes les vidéos sont prêtes : à l'heure choisie, un tous les jours (ou tous les 2, 3 ou 7 jours), à partir de la
-   date choisie. Pour TikTok, choisissez qui peut voir les vidéos (TikTok l'exige).
+   toutes les vidéos sont prêtes, à partir de la date choisie. **Rythme** : **Créneaux du projet** (chaque post prend
+   le prochain créneau libre de **Projets → Créneaux**, comme une campagne, sans heure déjà prise) ou **Tous les N
+   jours** (à l'heure choisie, un tous les jours, ou tous les 2, 3 ou 7 jours). S'il n'y a plus assez de créneaux,
+   les posts restants restent en brouillon et un message le dit. Pour TikTok, choisissez qui peut voir les vidéos (TikTok l'exige).
 
 Ensuite :
 

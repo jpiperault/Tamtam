@@ -265,7 +265,7 @@ def constraints(platforms: list[str], has_link: bool, media_kinds: list[str]) ->
 
 def build_user_content(project: dict, instructions: str, current_text: str, tone: str, platforms: list[str],
                        has_link: bool, media_kinds: list[str]) -> str:
-    projet = {"nom": project.get("name", ""), "adresse": project.get("url", ""),
+    projet = {"nom": project.get("name", ""), **names_hint(project), "adresse": project.get("url", ""),
               "presentation": project.get("description", "") or "(pas de présentation)"}
     return (
         "<projet>\n" + json.dumps(projet, ensure_ascii=False, indent=1) + "\n</projet>\n\n"
@@ -531,7 +531,7 @@ def reply_schema() -> dict:
 async def suggest_reply(api_key: str, model: str, project: dict, platform: str, post_text: str, comment: str,
                         author: str, instructions: str = "") -> tuple[str, str, str, int, int]:
     """(réponse, note, modèle, jetons en entrée, jetons en sortie)."""
-    data = {"projet": {"nom": project.get("name", ""), "presentation": project.get("description", "") or "(aucune)"},
+    data = {"projet": {"nom": project.get("name", ""), **names_hint(project), "presentation": project.get("description", "") or "(aucune)"},
             "reseau": LABELS.get(platform, platform), "post_publie": post_text, "auteur_du_commentaire": author,
             "commentaire": comment}
     text = ("<donnees>\n" + json.dumps(data, ensure_ascii=False, indent=1) + "\n</donnees>\n\n<consigne>\n"
@@ -566,6 +566,20 @@ DEFAULT_CTA = {"fr": "Téléchargez l'appli", "en": "Download the app", "es": "D
                "pl": "Pobierz aplikację", "ja": "アプリをダウンロード", "zh": "下载应用"}
 VIDEO_LANGUAGE = "en"      # langue des textes d'une vidéo quand rien n'est choisi
 LANGUAGE_PATTERN = "^(" + "|".join(LANGUAGES) + ")$"
+
+
+NAME_MAX = 80   # longueur maximale d'un nom de projet, par défaut ou par langue
+
+
+def name_for(project: dict, language: str = "") -> str:
+    """Nom du projet dans cette langue s'il en a un, sinon le nom par défaut."""
+    return (project.get("names") or {}).get(language or "") or project.get("name", "")
+
+
+def names_hint(project: dict) -> dict:
+    """Noms traduits à donner à Claude quand la langue du texte n'est pas connue d'avance."""
+    names = {LANGUAGES[k]: v for k, v in (project.get("names") or {}).items() if k in LANGUAGES and v}
+    return {"nom_a_utiliser_selon_la_langue_du_texte": names} if names else {}
 
 
 def cta_for(cta: str, language: str) -> str:
@@ -622,7 +636,8 @@ async def translate(api_key: str, model: str, project: dict, items: list[dict], 
     keys = [i["key"] for i in items]
     data = [{"cle": i["key"], "reseau": ", ".join(LABELS.get(p, p) for p in item_platforms(i)) or "tous",
              **({"type": "titre de la vidéo, sur une seule ligne"} if i.get("kind") == "title" else {}),
-             "langue": LANGUAGES[i["language"]], "longueur_max": item_limit(i, has_link), "texte": i["text"]}
+             "langue": LANGUAGES[i["language"]], "longueur_max": item_limit(i, has_link), "texte": i["text"],
+             **({"nom_du_projet_dans_cette_langue": n} if (n := (project.get("names") or {}).get(i["language"])) else {})}
             for i in items]
     text = ("<projet>" + json.dumps({"nom": project.get("name", "")}, ensure_ascii=False) + "</projet>\n\n"
             "<a_traduire>\n" + json.dumps(data, ensure_ascii=False, indent=1) + "\n</a_traduire>\n\n"

@@ -1,5 +1,18 @@
 # Journal
 
+## 1.26.0 — 6 décembre 2026
+
+- **Nom du projet par langue** : dans **Projets → Modifier**, un nom pour chaque langue où l'appli a un nom traduit.
+  Claude l'utilise dans les posts, campagnes, traductions, réponses aux commentaires, vidéos promo et séries de
+  cette langue, et l'écran de fin des vidéos l'affiche.
+- **Série sur les créneaux du projet** : dans l'étape « Les posts » d'une vidéo longue, **Rythme → Créneaux du
+  projet** donne à chaque post le prochain créneau libre, comme une campagne (choisi d'office si le projet a des
+  créneaux). « Tous les N jours » reste possible.
+- Technique : champ `names` du projet (`{"en": "Think You Know…?"}`), lu dans `GET /projects`, écrit par
+  `PATCH /projects/{id}` (langue absente = inchangée, nom vide = langue retirée, 80 caractères au plus, langues de
+  `GET /ai/languages`). Les vidéos gardent leur langue (`language`) pour l'écran de fin. `schedule.mode` des séries :
+  `"days"` (par défaut, comme avant) ou `"slots"` (créneaux libres du projet ; 422 si le projet n'en a pas).
+
 ## 1.25.0 — 5 décembre 2026
 
 - **Changer la date au doigt** : bouton à flèches sur chaque post du calendrier (toujours visible sur téléphone, au

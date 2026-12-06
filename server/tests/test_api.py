@@ -135,6 +135,26 @@ def test_projects(client, project):
     assert any(x["id"] == project["id"] for x in ok(client.get("/api/v1/projects")))
 
 
+def test_project_names(client, project):
+    url = f"/api/v1/projects/{project['id']}"
+    assert ok(client.get("/api/v1/projects"))[0].get("names") is not None
+    p = ok(client.patch(url, json={"names": {"en": "  Think   You Know…? ", "es": "¿Sabes…?"}}))
+    assert p["names"] == {"en": "Think You Know…?", "es": "¿Sabes…?"}
+    p = ok(client.patch(url, json={"names": {"es": "", "de": "Weißt du…?"}}))      # langue vide = retirée
+    assert p["names"] == {"en": "Think You Know…?", "de": "Weißt du…?"}
+    assert ok(client.patch(url, json={"description": "x"}))["names"] == p["names"]   # champ absent = inchangé
+    assert client.patch(url, json={"names": {"xx": "Nom"}}).status_code == 422
+    assert client.patch(url, json={"names": {"en": "a" * 81}}).status_code == 422
+    from tamtam import ai
+    full = ok(client.get("/api/v1/projects"))
+    proj = next(x for x in full if x["id"] == project["id"])
+    assert ai.name_for(proj, "en") == "Think You Know…?" and ai.name_for(proj, "fr") == proj["name"]
+    text = ai.build_user_content(proj, "", "", "", ["x"], False, [])
+    assert "nom_a_utiliser_selon_la_langue_du_texte" in text and "Think You Know" in text
+    ok(client.patch(url, json={"names": {"en": "", "de": ""}}))
+    assert "nom_a_utiliser" not in ai.build_user_content({**proj, "names": {}}, "", "", "", ["x"], False, [])
+
+
 def test_admin_apps(client):
     apps = ok(client.get("/api/v1/admin/apps"))["apps"]
     x = next(a for a in apps if a["provider"] == "x")

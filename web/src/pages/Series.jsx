@@ -64,7 +64,7 @@ function NewSeries({ project, onCreated }) {
   const [f, setF] = useState({ media_ids: [], mode: "claude", tone: "", count: 0, min_s: 12, max_s: 25, review: false, end_screen: true, music: true, sound: true,
     cta: DEFAULT_CTA.en, language: "en", fit: "auto", instructions: "", theme: "", format: "", logo_id: null, account_ids: [],
     tiktok: { privacy_level: "", allow_comment: true, allow_duet: false, allow_stitch: false }, youtube_privacy: "public",
-    schedule: { enabled: true, start: tomorrow(), hour: "18:00", every_days: 1 } });
+    schedule: { enabled: true, start: tomorrow(), hour: "18:00", every_days: 1, mode: project.slots?.length ? "slots" : "days" } });
   const set = (p) => setF((x) => ({ ...x, ...p }));
   const longs = (lib.data || []).filter((m) => m.kind === "video" && (m.duration_s || 0) >= MIN_LONG && !m.filename?.startsWith("video-promo-"));
   const images = (lib.data || []).filter((m) => m.kind === "image");
@@ -182,14 +182,20 @@ function NewSeries({ project, onCreated }) {
           <label className="check small"><input type="checkbox" id="series-schedule" checked={f.schedule.enabled} onChange={(e) => set({ schedule: { ...f.schedule, enabled: e.target.checked } })} />
             <span>Programmer les posts automatiquement quand toutes les vidéos sont prêtes</span></label>
           {f.schedule.enabled && <div className="vid-fields">
+            <label className="field">Rythme<select id="series-rhythm" className="select" value={f.schedule.mode} onChange={(e) => set({ schedule: { ...f.schedule, mode: e.target.value } })}>
+              <option value="slots" disabled={!project.slots?.length}>Créneaux du projet{project.slots?.length ? "" : " (aucun)"}</option>
+              <option value="days">Tous les N jours</option></select></label>
             <label className="field">À partir du<input className="input" type="date" value={f.schedule.start} onChange={(e) => set({ schedule: { ...f.schedule, start: e.target.value } })} /></label>
+            {f.schedule.mode !== "slots" && <>
             <label className="field">À<input className="input" type="time" value={f.schedule.hour} onChange={(e) => set({ schedule: { ...f.schedule, hour: e.target.value } })} /></label>
             <label className="field">Un post tous les<select className="select" value={f.schedule.every_days} onChange={(e) => set({ schedule: { ...f.schedule, every_days: e.target.value } })}>
               {[1, 2, 3, 7].map((n) => <option key={n} value={n}>{n === 1 ? "jours" : n === 7 ? "semaines" : `${n} jours`}</option>)}</select></label>
+            </>}
           </div>}
         </>}
         <span className="small muted">{f.schedule.enabled && f.account_ids.length
-          ? "Chaque post part tout seul à sa date, avec sa vidéo. Vous pouvez encore modifier ou supprimer chaque post avant."
+          ? (f.schedule.mode === "slots" ? "Chaque post prend le prochain créneau libre du projet (Projets → Créneaux), comme une campagne. " : "")
+            + "Chaque post part tout seul à sa date, avec sa vidéo. Vous pouvez encore modifier ou supprimer chaque post avant."
           : "Chaque extrait aura son post en brouillon, avec sa vidéo : vous le relisez et le programmez."}</span>
       </div>}
       <div className="wizard-foot">
@@ -209,7 +215,8 @@ function NewSeries({ project, onCreated }) {
         <dt>Apparence</dt><dd>Thème {themeName} · {f.format === "carre" ? "carré" : f.format === "paysage" ? "paysage" : "vertical"}</dd>
         <dt>Son</dt><dd>{[f.music && songs.data?.tracks?.length ? "musique" : "", f.sound ? "son des vidéos" : ""].filter(Boolean).join(" + ") || "muet"}</dd>
         <dt>Posts</dt><dd>{chosen.length ? <span className="row" style={{ gap: 3 }}>{chosen.map((a) => <Net key={a.id} platform={a.platform} size="s" />)}</span> : "brouillons sans compte"}</dd>
-        <dt>Programmation</dt><dd>{f.schedule.enabled && chosen.length ? `dès le ${new Date(`${f.schedule.start}T12:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} à ${f.schedule.hour}, ${Number(f.schedule.every_days) === 1 ? "un par jour" : Number(f.schedule.every_days) === 7 ? "un par semaine" : `tous les ${f.schedule.every_days} jours`}` : "à faire vous-même"}</dd>
+        <dt>Programmation</dt><dd>{f.schedule.enabled && chosen.length && f.schedule.mode === "slots" ? `sur les créneaux libres du projet, dès le ${new Date(`${f.schedule.start}T12:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`
+          : f.schedule.enabled && chosen.length ? `dès le ${new Date(`${f.schedule.start}T12:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} à ${f.schedule.hour}, ${Number(f.schedule.every_days) === 1 ? "un par jour" : Number(f.schedule.every_days) === 7 ? "un par semaine" : `tous les ${f.schedule.every_days} jours`}` : "à faire vous-même"}</dd>
       </dl>
       {f.review && <span className="small muted">Vous validerez les extraits avant la fabrication.</span>}
     </aside>
