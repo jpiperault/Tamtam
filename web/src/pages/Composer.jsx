@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { useApp } from "../App.jsx";
-import { cropRatio, fmtDateTime, musicNote, problems, textLength, toLocalInput, warnings, withMusicNote, withUtm } from "../rules.js";
+import { COMMENT_CONTROL, cropRatio, fmtDateTime, musicNote, problems, textLength, toLocalInput, warnings, withMusicNote, withUtm } from "../rules.js";
 import { Chip, Dialog, Icon, Loading, NETWORKS, Net, ORDER, Seg, useRun, useToast } from "../ui.jsx";
 import { LibraryDialog, TranslateBar, VisualDialog, appendSnippet } from "./ComposerTools.jsx";
 import { VideoDialog } from "./VideoDialog.jsx";
@@ -295,6 +295,7 @@ function fromPost(p, { keepTikTok }) {
     mode: p.status === "draft" && !p.scheduled_at ? (original ? "draft" : "after") : "at",
     when: p.scheduled_at ? toLocalInput(new Date(p.scheduled_at)) : "",
     media: p.media, link: p.link_url, campaign: p.campaign, fbShort: Boolean(p.facebook_short_link), autoCrop: Boolean(p.auto_crop),
+    comments: p.comments !== false,
   });
 }
 
@@ -356,7 +357,7 @@ export default function Composer({ editId, copyId, recycleId, date, promo = fals
   const src = originOf(versions);
   const cur = versions.find((v) => v.key === active) || src;
   const { selected, body, overrides, ttOpts, ytOpts, mode, when } = cur;
-  const [media, link, campaign, fbShort, autoCrop] = ["media", "link", "campaign", "fbShort", "autoCrop"].map((k) => value(cur, src, k));
+  const [media, link, campaign, fbShort, autoCrop, comments] = ["media", "link", "campaign", "fbShort", "autoCrop", "comments"].map((k) => value(cur, src, k));
   // Modifie toujours la version affichée au moment de l'action, même si on change d'onglet pendant un envoi.
   const setter = (name) => (next) => setVersions((list) => {
     const origin = originOf(list);
@@ -364,7 +365,7 @@ export default function Composer({ editId, copyId, recycleId, date, promo = fals
       : { ...v, [name]: typeof next === "function" ? next(value(v, origin, name)) : next }));
   });
   const [setSelected, setOverrides, setTtOpts, setYtOpts, setMode, setWhen, setDelay] = ["selected", "overrides", "ttOpts", "ytOpts", "mode", "when", "delay"].map(setter);
-  const [setMedia, setLink, setCampaign, setFbShort, setAutoCrop] = ["media", "link", "campaign", "fbShort", "autoCrop"].map(setter);
+  const [setMedia, setLink, setCampaign, setFbShort, setAutoCrop, setComments] = ["media", "link", "campaign", "fbShort", "autoCrop", "comments"].map(setter);
   const multi = versions.length > 1;
   const grouped = isGrouped(versions, groupId, removed);
   const defaults = project?.languages || [];
@@ -875,6 +876,18 @@ export default function Composer({ editId, copyId, recycleId, date, promo = fals
               )}
             </div>
           )}
+
+          {chosen.length > 0 && (() => {
+            const open = [...new Set(chosen.filter((a) => !COMMENT_CONTROL.includes(a.platform)).map((a) => NETWORKS[a.platform]?.label || a.platform))];
+            return (
+              <label className="check small" id="post-comments-wrap">
+                <input id="post-comments" type="checkbox" checked={comments} onChange={(e) => setComments(e.target.checked)} />
+                <span>Autoriser les commentaires.
+                  {!comments && open.length > 0 && ` ${open.join(", ")} : le réseau ne permet pas de les fermer depuis Tamtam, ils resteront ouverts.`}
+                  {!comments && chosen.some((a) => a.platform === "bluesky") && " Bluesky : vous pourrez les rouvrir après la publication."}</span>
+              </label>
+            );
+          })()}
 
           <div className="field">
             <span className="label">Quand</span>

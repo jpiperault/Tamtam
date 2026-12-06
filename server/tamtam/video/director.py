@@ -48,8 +48,9 @@ tu ne l'entends pas. La vidéo doit se comprendre sans le son.
 zoom et au recadrage. zoom va de 1 à 3. Dans le doute : 0.5, 0.5 et un zoom de 1.5.
 - fit, pour la scène « plein » : « entier » si un recadrage couperait une information utile, « remplir » pour occuper \
 tout l'écran, sinon « auto ».
-- place, pour la scène « plein » : « haut » ou « bas », là où le texte cache le moins l'action. Vérifie sur les \
-images ; si l'action occupe tout l'écran, choisis plutôt la scène « telephone » ou laisse text vide.
+- place, pour la scène « plein » : « haut » ou « bas », là où le texte ne cache ni l'action ni les textes du jeu \
+(question, réponses, score, chrono, boutons). Vérifie sur les images. Si le haut et le bas portent tous les deux \
+des informations, choisis « bande » : la vidéo est un peu réduite et le texte va dans une bande au-dessus d'elle.
 - Textes courts, lisibles en une seconde ou deux : text 8 mots au plus, sub 12 mots au plus. Ne répète pas ce que \
 l'écran affiche déjà. Aucun emoji.
 - style : un thème différent pour chaque scénario, adapté à l'angle et à l'appli. Évite ceux de themes_recents si \
@@ -96,7 +97,7 @@ def schema(ids: list[str], music: list[str] | None = None) -> dict:
                      "mark": {"type": "string", "enum": ["cercle", "fleche"]}, "stars": {"type": "integer"},
                   "media": mid, "media2": mid, "start": num, "start2": num,
                   "fit": {"type": "string", "enum": ["auto", "remplir", "entier"]},
-                  "place": {"type": "string", "enum": ["bas", "haut"]},
+                  "place": {"type": "string", "enum": ["bas", "haut", "bande"]},
                   "focus_x": num, "focus_y": num, "zoom": num, "sound": {"type": "boolean"}})
     video = ai._obj({"title": text, "style": {"type": "string", "enum": list(THEMES)},
                   "music": {"type": "string", "enum": ["", *(music or [])]},

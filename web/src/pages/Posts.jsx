@@ -31,6 +31,12 @@ export function PostRow({ post, onChange }) {
   const retry = async () => {
     if (await run(() => api.post(`/posts/${post.id}/retry`), "Nouvel essai lancé")) onChange();
   };
+  const live = post.targets.some((t) => t.platform === "bluesky" && t.status === "published");
+  const toggleComments = async () => {
+    const r = await run(() => api.post(`/posts/${post.id}/comments`, { enabled: !post.comments }),
+      post.comments ? "Commentaires fermés sur Bluesky" : "Commentaires rouverts sur Bluesky");
+    if (r) onChange();
+  };
   const del = async () => {
     if (await run(() => api.del(`/posts/${post.id}`), "Post supprimé de Tamtam")) onChange();
   };
@@ -46,7 +52,8 @@ export function PostRow({ post, onChange }) {
             ? <video src={post.media[0].url} muted preload="metadata" style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 6, flex: "none" }} />
             : <img src={post.media[0].url} alt="" style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 6, flex: "none" }} />)}
           <div className="post-body grow">{post.body || <span className="muted">(texte adapté par réseau)</span>}
-            {post.campaign && <div className="small muted">Campagne : {post.campaign}</div>}</div>
+            {post.campaign && <div className="small muted">Campagne : {post.campaign}</div>}
+            {post.comments === false && <div className="small muted post-closed">Commentaires fermés</div>}</div>
         </div>
         <div className="row" style={{ gap: 14 }}>
           {post.targets.map((t) => {
@@ -85,6 +92,9 @@ export function PostRow({ post, onChange }) {
         {editable && <a className="btn small" href={`#/nouveau/${post.id}`}><Icon name="edit" size={14} />Modifier</a>}
         {editable && <button type="button" className="btn small post-move" onClick={() => setMoving(true)}><Icon name="calendar" size={14} />Changer la date</button>}
         {moving && <RescheduleDialog post={post} onClose={closeMove} onDone={onChange} />}
+        {live && <button type="button" className="btn small post-comments" onClick={toggleComments}
+          title="Bluesky permet de fermer ou rouvrir les réponses après la publication">
+          <Icon name="chat" size={14} />{post.comments === false ? "Rouvrir les commentaires" : "Fermer les commentaires"}</button>}
         {(post.status === "failed" || post.status === "partial") && <button type="button" className="btn small" onClick={retry}><Icon name="refresh" size={14} />Réessayer</button>}
         {(post.status === "done" || post.status === "partial") && <a className="btn small" href={`#/nouveau?recycle=${post.id}`} title="Republier ce post dans une nouvelle version rédigée par Claude"><Icon name="sparkle" size={14} />Recycler</a>}
         <a className="btn small" href={`#/nouveau?copy=${post.id}`} title="Créer un nouveau post à partir de celui-ci"><Icon name="copy" size={14} />Dupliquer</a>

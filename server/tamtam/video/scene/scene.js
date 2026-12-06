@@ -437,17 +437,23 @@ const BUILD = {
   },
   plein(root, sc, medias) {
     const ratio = sc.m1.w / sc.m1.h;
-    const cover = sc.fit === "remplir" || (sc.fit === "auto" && ratio <= 0.8);
+    // « bande » : le texte a sa propre bande en haut et la vidéo, réduite, passe dessous sans rien cacher.
+    const band = sc.place === "bande" && !!(sc.text || sc.sub);
+    const cover = !band && (sc.fit === "remplir" || (sc.fit === "auto" && ratio <= 0.8));
     const imgs = [];
     if (!cover) imgs.push(el("backdrop", root, "img"));
     const im = el(`fill ${cover ? "" : "contain"}`, root, "img");
     im.style.objectPosition = cover ? `${sc.focus_x * 100}% ${sc.focus_y * 100}%` : "50% 42%";
     imgs.push(im);
     medias.push(media(sc.m1, imgs));
-    const high = sc.place === "haut";
-    if (sc.text || sc.sub) el(`shade ${high ? "head" : "foot"}`, root);
+    const high = sc.place !== "bas";
+    if ((sc.text || sc.sub) && !band) el(`shade ${high ? "head" : "foot"}`, root);
     if (themed()) el("edge", root);
     const tx = textBlock(root, sc, `${high ? "top" : "low"} over`, high ? 84 : 92, high ? 290 : 330);
+    if (band && tx.box) {
+      const y = Math.min(Math.round(H * 0.45), tx.box.offsetTop + tx.box.offsetHeight + Math.round(40 * G.hk));
+      Object.assign(im.style, { top: `${y}px`, height: `${H - y}px`, objectPosition: "50% 50%" });
+    }
     const still = sc.m1.kind === "image";
     return (t, d, first) => {
       if (still) im.style.transform = `scale(${1 + 0.06 * (t / d)})`;   // une vidéo bouge déjà toute seule

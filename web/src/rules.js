@@ -109,3 +109,6 @@ export function withLanguage(f, language) {
   const cta = !f.cta.trim() || Object.values(DEFAULT_CTA).includes(f.cta.trim()) ? DEFAULT_CTA[language] : f.cta;
   return { ...f, language, cta };
 }
+
+// Réseaux où Tamtam sait fermer les commentaires à la publication (TikTok : en plus de son propre réglage).
+export const COMMENT_CONTROL = ["x", "threads", "bluesky", "tiktok"];

@@ -1869,3 +1869,86 @@ def test_posts_paging(client, project, accounts):
     full = ok(client.get(url + "&limit=1"))[0]
     assert full == ok(client.get(f"/api/v1/posts/{full['id']}"))      # même contenu que la lecture d'un seul post
     assert full["targets"][0]["platform"] == "x" and full["versions"] == [] and full["translation_stale"] is False
+
+
+# --- 1.27 : commentaires autorisés ou fermés
+
+def test_comments_closed_per_network(monkeypatch):
+    import asyncio
+    import json as _json
+    from urllib.parse import parse_qs as _qs
+
+    import httpx
+
+    from tamtam.platforms import bluesky, threads, x
+    from tamtam.platforms.base import Content
+
+    closed = {"comments": False}
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(req)
+        p = req.url.path
+        if p.endswith("/tweets"):
+            return httpx.Response(201, json={"data": {"id": "1"}})
+        if p.endswith("/threads"):
+            return httpx.Response(200, json={"id": "c1"})
+        if p.endswith("/threads_publish"):
+            return httpx.Response(200, json={"id": "m1"})
+        if p.endswith("createRecord"):
+            return httpx.Response(200, json={"uri": "at://did:plc:abc/app.bsky.feed.post/3kxyz", "cid": "c"})
+        if p.endswith("putRecord") or p.endswith("deleteRecord"):
+            return httpx.Response(200, json={})
+        return httpx.Response(200, json={})
+
+    for mod in (x, threads, bluesky):
+        _mock(monkeypatch, mod, handler)
+    asyncio.run(x.publish({"access_token": "t", "handle": "moi"}, Content(text="a", options=closed)))
+    assert _json.loads(seen[-1].content)["reply_settings"] == "mentionedUsers"
+    asyncio.run(x.publish({"access_token": "t", "handle": "moi"}, Content(text="a", options={"comments": True})))
+    assert "reply_settings" not in _json.loads(seen[-1].content)
+    seen.clear()
+    asyncio.run(threads.publish({"external_id": "u1", "access_token": "t"}, Content(text="a", options=closed)))
+    created = next(r for r in seen if r.url.path.endswith("/threads"))
+    assert _qs(created.content.decode() or created.url.query.decode())["reply_control"] == ["mentioned_only"]
+    seen.clear()
+    acc = {"external_id": "did:plc:abc", "handle": "moi.bsky.social", "access_token": "a", "meta": {}}
+    asyncio.run(bluesky.publish(acc, Content(text="a", options=closed)))
+    gate = next(r for r in seen if r.url.path.endswith("putRecord"))
+    body = _json.loads(gate.content)
+    assert body["collection"] == "app.bsky.feed.threadgate" and body["rkey"] == "3kxyz"
+    assert body["record"]["allow"] == [] and body["record"]["post"].endswith("/3kxyz")
+    seen.clear()
+    asyncio.run(bluesky.set_comments(acc, "at://did:plc:abc/app.bsky.feed.post/3kxyz", True))
+    assert seen[-1].url.path.endswith("deleteRecord")
+
+    def failing_gate(req: httpx.Request):      # post en ligne mais réponses non fermées : pas d'échec de publication
+        if req.url.path.endswith("putRecord"):
+            return httpx.Response(400, json={"error": "InvalidRequest", "message": "non"})
+        return handler(req)
+
+    _mock(monkeypatch, bluesky, failing_gate)
+    assert asyncio.run(bluesky.publish(acc, Content(text="a", options=closed))).external_id.endswith("3kxyz")
+
+
+def test_comments_setting(client, project, accounts):
+    pid, xid = project["id"], accounts["x"]["id"]
+    post = ok(client.post("/api/v1/posts", json={"project_id": pid, "mode": "draft", "body": "Fermé",
+                                                 "account_ids": [xid], "comments": False}), 201)
+    assert post["comments"] is False
+    same = ok(client.put(f"/api/v1/posts/{post['id']}", json={"project_id": pid, "mode": "draft", "body": "Fermé 2",
+                                                              "account_ids": [xid]}))
+    assert same["comments"] is False                      # appli Android : champ absent = inchangé
+    assert ok(client.post("/api/v1/posts", json={"project_id": pid, "mode": "draft", "body": "Ouvert",
+                                                 "account_ids": [xid]}), 201)["comments"] is True
+    r = ok(client.post(f"/api/v1/posts/{post['id']}/comments", json={"enabled": True}))
+    assert r["comments"] is True and r["changed"] == [] and r["unchanged"] == []
+    assert client.post("/api/v1/posts/999999/comments", json={"enabled": True}).status_code == 404
+    ok(client.post(f"/api/v1/posts/{post['id']}/comments", json={"enabled": False}))
+    ok(client.put(f"/api/v1/posts/{post['id']}", json={"project_id": pid, "mode": "now", "body": "Fermé 3",
+                                                       "account_ids": [xid]}))
+    run_worker(client)
+    done = ok(client.get(f"/api/v1/posts/{post['id']}"))
+    assert done["status"] == "done" and done["comments"] is False
+    r = ok(client.post(f"/api/v1/posts/{post['id']}/comments", json={"enabled": True}))
+    assert r["unchanged"] == ["x"] and r["comments"] is True   # X ne permet pas de rouvrir après coup

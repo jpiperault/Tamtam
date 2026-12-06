@@ -12,6 +12,9 @@ import json
 import re
 from datetime import datetime, timezone
 
+import httpx
+
+from .. import log
 from .base import AuthExpired, Content, PublishError, Result, api_error, client
 
 DEFAULT_PDS = "https://bsky.social"
@@ -160,10 +163,36 @@ async def publish(account: dict, content: Content) -> Result:
             record["embed"] = await _video_embed(c, pds, did, headers, videos[0])
         r = await c.post(f"{pds}/xrpc/com.atproto.repo.createRecord", headers=headers,
                          json={"repo": did, "collection": "app.bsky.feed.post", "record": record})
-    d = _check(r)
-    uri = d["uri"]
+        d = _check(r)
+        uri = d["uri"]
+        if content.options.get("comments") is False:
+            try:        # le post est déjà en ligne : un échec ici ne doit pas le faire republier
+                await _gate(c, pds, did, headers, uri, True)
+            except (PublishError, httpx.HTTPError) as exc:
+                log.get("bluesky").warning("réponses non fermées sur %s : %s", uri, exc)
     rkey = uri.rsplit("/", 1)[-1]
     return Result(uri, f"https://bsky.app/profile/{account.get('handle') or did}/post/{rkey}")
+
+
+async def _gate(c, pds: str, did: str, headers: dict, uri: str, closed: bool) -> None:
+    """Ferme les réponses (threadgate sans personne autorisée) ou les rouvre (threadgate supprimé)."""
+    rkey = uri.rsplit("/", 1)[-1]
+    if closed:
+        record = {"$type": "app.bsky.feed.threadgate", "post": uri, "allow": [],
+                  "createdAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
+        _check(await c.post(f"{pds}/xrpc/com.atproto.repo.putRecord", headers=headers,
+                            json={"repo": did, "collection": "app.bsky.feed.threadgate", "rkey": rkey, "record": record}))
+    else:
+        _check(await c.post(f"{pds}/xrpc/com.atproto.repo.deleteRecord", headers=headers,
+                            json={"repo": did, "collection": "app.bsky.feed.threadgate", "rkey": rkey}))
+
+
+async def set_comments(account: dict, uri: str, enabled: bool) -> None:
+    """Rouvre ou ferme les réponses d'un post déjà publié."""
+    pds = (account.get("meta") or {}).get("pds") or DEFAULT_PDS
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    async with client(30) as c:
+        await _gate(c, pds, account["external_id"], headers, uri, not enabled)
 
 
 async def _video_embed(c, pds: str, did: str, headers: dict, m) -> dict:

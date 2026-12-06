@@ -166,7 +166,8 @@ async def publish_target(app, target_id: int) -> None:
         if target["social_account_id"] is None:
             raise PublishError("compte social déconnecté : reconnectez-le puis réessayez")
         acc = await account_with_token(pool, vault, target["social_account_id"])
-        content = Content(text=text, link=link, media=files, options=dict(target.get("options") or {}))
+        content = Content(text=text, link=link, media=files,
+                          options={**(target.get("options") or {}), "comments": post.get("comments", True)})
         try:
             res = await asyncio.wait_for(platforms.publish(target["platform"], acc, content, s.graph_version),
                                          PUBLISH_TIMEOUT_S)

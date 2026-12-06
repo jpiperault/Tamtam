@@ -1,5 +1,19 @@
 # Journal
 
+## 1.27.0 — 6 décembre 2026
+
+- **Commentaires autorisés ou fermés** : case **Autoriser les commentaires** dans « Nouveau post ». Fermés, ils le
+  sont sur X et Threads (seules les personnes citées peuvent répondre), Bluesky (personne) et TikTok. Instagram,
+  Facebook, LinkedIn et YouTube ne le permettent pas depuis Tamtam : la case le dit. Dans **Publications**, bouton
+  **Fermer / Rouvrir les commentaires** pour les posts publiés sur Bluesky.
+- **Séries : le texte ne cache plus le jeu.** Claude regarde où sont les textes du jeu (question, réponses, score,
+  chrono) et place le texte de chaque extrait en haut, en bas ou dans une bande au-dessus de la vidéo, qui est alors
+  un peu réduite. Il évite aussi un texte qui ferait doublon avec une question déjà à l'écran. Réglable à la main
+  avec **Position du texte** quand on valide les extraits. Les vidéos promo peuvent aussi utiliser cette bande.
+- Technique : champ `comments` des posts (absent = inchangé, oui pour un nouveau post) et
+  `POST /posts/{id}/comments` `{enabled}` → post complet + `changed`, `unchanged`, `errors` par réseau. Extraits
+  de série : champ `place` (`haut`, `bas`, `bande` ; absent = la position déjà enregistrée est gardée).
+
 ## 1.26.0 — 6 décembre 2026
 
 - **Nom du projet par langue** : dans **Projets → Modifier**, un nom pour chaque langue où l'appli a un nom traduit.

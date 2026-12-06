@@ -49,7 +49,7 @@ class Scene(BaseModel):
     start: float = Field(default=0, allow_inf_nan=False)      # début de l'extrait de `media` (vidéo), en secondes
     start2: float = Field(default=0, allow_inf_nan=False)
     fit: Literal["auto", "remplir", "entier"] = "auto"        # cadrage de la scène « plein »
-    place: Literal["bas", "haut"] = "bas"                     # position du texte de la scène « plein »
+    place: Literal["bas", "haut", "bande"] = "bas"            # texte de la scène « plein » : sur l'image ou au-dessus
     focus_x: float = Field(default=0.5, allow_inf_nan=False)  # point important : 0 = gauche / haut, 1 = droite / bas
     focus_y: float = Field(default=0.5, allow_inf_nan=False)
     zoom: float = Field(default=1.8, allow_inf_nan=False)

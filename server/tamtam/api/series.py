@@ -356,7 +356,11 @@ async def set_clips(series_id: int, body: ClipsIn, user=Depends(current_user), c
                                  "à jour l'appli")
     if any((c.video or 0) >= len(ans) for c in body.clips):
         raise HTTPException(422, "un extrait vient d'une vidéo absente de la série")
-    got, notes = se.clean_clips(body.clips, ans, s["settings"]["min_s"], s["settings"]["max_s"], 0)
+    # Appli Android sans le champ « place » : chaque extrait garde la position choisie avant (même vidéo, même début)
+    before = {((c.get("video") or 0), c.get("start")): c.get("place") for c in s["clips"] or []}
+    fixed = [c if "place" in c.model_fields_set or not before.get(((c.video or 0), c.start))
+             else c.model_copy(update={"place": before[((c.video or 0), c.start)]}) for c in body.clips]
+    got, notes = se.clean_clips(fixed, ans, s["settings"]["min_s"], s["settings"]["max_s"], 0)
     if not got:
         raise HTTPException(422, " ".join(notes) or "aucun extrait utilisable")
     s = await fetchone(conn, f"UPDATE video_series SET clips=%s WHERE id=%s RETURNING {COLS}, created_by",

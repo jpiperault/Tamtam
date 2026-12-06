@@ -79,6 +79,11 @@ Si un bouton « Connecter » est grisé, l'application de ce réseau n'est pas e
   TikTok 9:16 (plein écran), X 16:9 (paysage). Facebook garde l'image d'origine. Votre fichier n'est pas modifié ;
   l'aperçu à droite montre le résultat. Même sans la case, une image qu'Instagram refuserait (plus haute que 4:5 ou
   plus large que 1,91:1) est recadrée automatiquement pour Instagram.
+- **Autoriser les commentaires** (case cochée par défaut) : décochez-la pour fermer les commentaires du post. Ça
+  marche sur X (seules les personnes citées dans le post peuvent répondre), Threads (pareil), Bluesky (personne ne
+  peut répondre) et TikTok. Instagram, Facebook, LinkedIn et YouTube ne permettent pas de les fermer depuis Tamtam :
+  la case le rappelle, et il faut le faire dans l'appli du réseau. Après la publication, **Publications** propose
+  **Fermer / Rouvrir les commentaires** pour Bluesky, le seul réseau qui permet de changer d'avis ensuite.
 - **Quand** : « Maintenant », « Programmer » (date et heure au choix ; des **heures proposées** s'affichent dessous :
   en vert les prochains créneaux libres du projet, en bleu les meilleurs moments d'après vos statistiques, un clic
   remplit la date) ou **« Prochain créneau »** : le post prend le
@@ -459,8 +464,11 @@ côté du bouton. **Retour** ou un clic sur une étape déjà faite permet de re
    reprend là où il s'était arrêté.
    Avec plusieurs vidéos, **Claude choisit les meilleurs moments parmi toutes** : une vidéo moins bonne peut ne donner
    aucun extrait.
-2. **Les extraits** : Claude les choisit et écrit le texte affiché en haut de chaque vidéo et le texte de chaque post
-   (adapté à chaque réseau, avec emojis et hashtags, comme un post classique). Choisissez le **ton** des posts et la
+2. **Les extraits** : Claude les choisit et écrit le texte affiché sur chaque vidéo et le texte de chaque post
+   (adapté à chaque réseau, avec emojis et hashtags, comme un post classique). Il place aussi ce texte là où il ne
+   cache rien d'utile : en haut ou en bas de l'image, ou **au-dessus de la vidéo**, qui est alors un peu réduite (par
+   exemple pour un quiz, quand la question est en haut et les réponses en bas). Si vous validez les extraits, vous
+   pouvez changer cette **Position du texte** pour chacun. Choisissez le **ton** des posts et la
    **langue du texte affiché sur les vidéos** (anglais par défaut ; le texte des posts reste dans la langue de la
    présentation, sauf consigne contraire).
    Sans Claude, le **repérage automatique** prend les passages les plus animés, répartis sur

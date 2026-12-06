@@ -110,6 +110,8 @@ async def publish(account: dict, content: Content) -> Result:
         body: dict = {"text": text}
         if ids:
             body["media"] = {"media_ids": ids}
+        if content.options.get("comments") is False:
+            body["reply_settings"] = "mentionedUsers"     # seules les personnes citées (aucune) peuvent répondre
         r = await c.post(f"{API}/tweets", headers=headers, json=body)
     if r.status_code not in (200, 201):
         raise api_error(r, "X")

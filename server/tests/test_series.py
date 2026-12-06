@@ -98,6 +98,8 @@ def test_scenario_for():
     assert (fin.type, fin.text) == ("fin", "Jouer") and sc.total(s) == 27.5 and not notes
     s, _ = sc.clean(se.scenario_for(clip, "m5", False, False, "", "auto"), media)
     assert len(s.scenes) == 1 and not s.scenes[0].sound
+    s, _ = sc.clean(se.scenario_for(clip.model_copy(update={"place": "bande"}), "m5", False, False, "", "auto"), media)
+    assert s.scenes[0].place == "bande"           # texte dans une bande au-dessus de la vidéo
 
 
 def test_post_times():
@@ -115,6 +117,11 @@ def test_parse():
            ' {"start": "abc", "end": 5}], "note": "Rien à signaler"}')
     got, note = se.parse(raw, ["x", "instagram"])
     assert len(got) == 1 and got[0].versions == {"x": "Court"} and note == "Rien à signaler" and got[0].video == 0
+    assert got[0].place == "bande"                # position absente : la bande, qui ne cache rien
+    got, _ = se.parse('{"clips": [{"start": 1, "end": 20, "place": "bas"}, {"start": 30, "end": 50, "place": "loin"}]}',
+                      ["x"])
+    assert [c.place for c in got] == ["bas", "bande"]
+    assert se.schema(["x"])["properties"]["clips"]["items"]["properties"]["place"]["enum"] == ["haut", "bas", "bande"]
     raw = '{"clips": [{"video": 2, "start": 1, "end": 20}, {"video": 7, "start": 1, "end": 20}], "note": ""}'
     got, _ = se.parse(raw, ["x"], 2)
     assert [c.video for c in got] == [1]                 # numéro de vidéo inventé : extrait écarté
@@ -275,11 +282,15 @@ def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     edited = [{**s2["clips"][0], "start": 1, "end": 9, "hook": "Mon texte", "common": "Mon post"}]
     s2 = ok(client.put(f"/api/v1/series/{s2['id']}/clips", json={"clips": edited}))
     assert len(s2["clips"]) == 1 and s2["clips"][0]["hook"] == "Mon texte"
+    s2 = ok(client.put(f"/api/v1/series/{s2['id']}/clips", json={"clips": [{**edited[0], "place": "bas"}]}))
+    old_app = [{k: v for k, v in s2["clips"][0].items() if k != "place"}]     # appli Android sans ce champ
+    s2 = ok(client.put(f"/api/v1/series/{s2['id']}/clips", json={"clips": old_app}))
+    assert s2["clips"][0]["place"] == "bas"
     s2 = ok(client.post(f"/api/v1/series/{s2['id']}/produce"), 202)
     assert s2["status"] == "producing" and len(s2["items"]) == 1
     assert s2["items"][0]["music"]["id"] == track["id"]
     v2 = next(v for v in ok(client.get(f"/api/v1/projects/{pid}/videos")) if v["id"] == s2["items"][0]["video_id"])
-    assert not v2["scenario"]["scenes"][0]["sound"]
+    assert not v2["scenario"]["scenes"][0]["sound"] and v2["scenario"]["scenes"][0]["place"] == "bas"
     assert client.post(f"/api/v1/series/{s2['id']}/produce").status_code == 409
     assert client.put(f"/api/v1/series/{s2['id']}/clips", json={"clips": edited}).status_code == 409
     client.portal.call(render_all)

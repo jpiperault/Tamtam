@@ -6,8 +6,9 @@ export const TT_EMPTY = { privacy_level: "", allow_comment: false, allow_duet: f
 const YT_EMPTY = { title: "", privacy: "public", made_for_kids: false };
 
 // Champs qui suivent la version d'origine tant qu'on ne les change pas dans une autre langue (null = suit l'origine).
-export const FOLLOW = { media: [], link: "", campaign: "", fbShort: false, autoCrop: false };
-export const FOLLOW_LABELS = { media: "médias", link: "lien", campaign: "campagne", fbShort: "lien court Facebook", autoCrop: "recadrage" };
+export const FOLLOW = { media: [], link: "", campaign: "", fbShort: false, autoCrop: false, comments: true };
+export const FOLLOW_LABELS = { media: "médias", link: "lien", campaign: "campagne", fbShort: "lien court Facebook", autoCrop: "recadrage",
+  comments: "commentaires" };
 
 const names = new Intl.DisplayNames(["fr"], { type: "language" });
 export function langName(code) {
@@ -25,7 +26,7 @@ export function newVersion(fields = {}) {
     base: null,         // updated_at du post enregistré : le serveur refuse d'écraser un changement plus récent
     sent: null,         // contenu déjà enregistré comme brouillon
     saved: null,        // contenu enregistré, pour ne pas renvoyer une version inchangée
-    media: null, link: null, campaign: null, fbShort: null, autoCrop: null, ...fields };
+    media: null, link: null, campaign: null, fbShort: null, autoCrop: null, comments: null, ...fields };
 }
 
 export const originOf = (versions) => versions.find((v) => v.original) || versions[0];
@@ -114,7 +115,7 @@ export function payload(v, src, accounts, projectId, asDraft) {
     project_id: projectId, body: v.body, account_ids: v.selected, media_ids: value(v, src, "media").map((m) => m.id),
     overrides: Object.fromEntries(Object.entries(v.overrides).filter(([k]) => v.selected.includes(Number(k)))),
     link_url: value(v, src, "link").trim(), campaign: value(v, src, "campaign").trim(),
-    facebook_short_link: value(v, src, "fbShort"), auto_crop: value(v, src, "autoCrop"), mode,
+    facebook_short_link: value(v, src, "fbShort"), auto_crop: value(v, src, "autoCrop"), comments: value(v, src, "comments"), mode,
     tiktok: per("tiktok", (id) => ({ ...TT_EMPTY, ...(v.ttOpts[id] || {}) })),
     youtube: per("youtube", (id) => ({ ...YT_EMPTY, ...ytFor(v, src, id) })),
     scheduled_at: v.mode === "at" && v.when && (mode === "at" || mode === "draft") ? new Date(v.when).toISOString() : null,

@@ -77,14 +77,15 @@ async def publish(account: dict, content: Content) -> Result:
     uid, token = account["external_id"], account["access_token"]
     text = content.text + (f"\n{content.link}" if content.link else "")
     media = content.media
+    closed = {"reply_control": "mentioned_only"} if content.options.get("comments") is False else {}
     async with client(60) as c:
         if not media:
-            cid = await _create(c, uid, token, {"media_type": "TEXT", "text": text})
+            cid = await _create(c, uid, token, {"media_type": "TEXT", "text": text, **closed})
         elif len(media) == 1:
             m = media[0]
             kind = {"media_type": "VIDEO", "video_url": m.url} if m.kind == "video" else \
                 {"media_type": "IMAGE", "image_url": m.url}
-            cid = await _create(c, uid, token, {**kind, "text": text})
+            cid = await _create(c, uid, token, {**kind, "text": text, **closed})
             await _wait(c, cid, token)
         else:
             children = []
@@ -94,7 +95,8 @@ async def publish(account: dict, content: Content) -> Result:
                 children.append(await _create(c, uid, token, {**kind, "is_carousel_item": "true"}))
             for ch in children:
                 await _wait(c, ch, token)
-            cid = await _create(c, uid, token, {"media_type": "CAROUSEL", "children": ",".join(children), "text": text})
+            cid = await _create(c, uid, token, {"media_type": "CAROUSEL", "children": ",".join(children), "text": text,
+                                                **closed})
             await _wait(c, cid, token, 120)
         mid = (await _json(await c.post(f"{API}/{uid}/threads_publish",
                                         data={"creation_id": cid, "access_token": token})))["id"]

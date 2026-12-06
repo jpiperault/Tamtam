@@ -262,7 +262,7 @@ function ClipsEditor({ s, onSaved }) {
     const last = clips[clips.length - 1];
     const video = last?.video || 0;
     const start = Math.max(0, Math.min(videos[video].duration - s.settings.min_s, last ? last.end + 5 : 0));
-    setClips([...clips, { start, end: start + s.settings.max_s, title: "", hook: "", focus_x: 0.5, common: clips[0]?.common || "", versions: {}, video }]);
+    setClips([...clips, { start, end: start + s.settings.max_s, title: "", hook: "", place: "bande", focus_x: 0.5, common: clips[0]?.common || "", versions: {}, video }]);
     setCur(clips.length);
   };
   const save = async () => {
@@ -287,6 +287,10 @@ function ClipsEditor({ s, onSaved }) {
             <label className="field">Début (s)<input className="input series-start" type="number" step={0.1} min={0} value={c.start} onChange={(e) => setClip(i, { start: e.target.value })} /></label>
             <label className="field">Fin (s)<input className="input series-endinput" type="number" step={0.1} min={0} value={c.end} onChange={(e) => setClip(i, { end: e.target.value })} /></label>
             <label className="field">Texte affiché<input className="input series-hook" maxLength={120} value={c.hook} onChange={(e) => setClip(i, { hook: e.target.value })} /></label>
+            <label className="field">Position du texte<select className="select series-place" value={c.place || "haut"} onChange={(e) => setClip(i, { place: e.target.value })}>
+              <option value="haut">Sur la vidéo, en haut</option>
+              <option value="bas">Sur la vidéo, en bas</option>
+              <option value="bande">Au-dessus de la vidéo (ne cache rien)</option></select></label>
           </div>
           <label className="field">Texte du post<textarea className="textarea series-post" rows={3} maxLength={5000} value={c.common} onChange={(e) => setClip(i, { common: e.target.value })} /></label>
           {Object.keys(c.versions || {}).length > 0 && <span className="small muted">Claude a aussi adapté le texte pour {Object.keys(c.versions).join(", ")} : vous pourrez le revoir dans chaque post.</span>}

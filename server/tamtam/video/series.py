@@ -18,6 +18,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from PIL import Image
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from .. import ai
@@ -39,7 +41,8 @@ class Clip(BaseModel):
     start: float = Field(allow_inf_nan=False)
     end: float = Field(allow_inf_nan=False)
     title: str = Field(default="", max_length=120)        # pour l'utilisateur, jamais affiché
-    hook: str = Field(default="", max_length=120)         # texte affiché en haut de la vidéo
+    hook: str = Field(default="", max_length=120)         # texte affiché sur la vidéo
+    place: Literal["haut", "bas", "bande"] = "haut"       # où : sur l'image en haut, en bas, ou dans une bande au-dessus
     focus_x: float = Field(default=0.5, allow_inf_nan=False)
     common: str = Field(default="", max_length=5000)      # texte du post
     versions: dict[str, str] = Field(default_factory=dict)  # réseau → texte adapté
@@ -148,10 +151,21 @@ chevauchent pas. Commence de préférence juste après un changement de plan, et
 - Entre deux images, tu ne sais pas ce qui se passe : appuie-toi sur les images, les changements de plan et le \
 volume (un son fort signale souvent un moment fort), sans inventer.
 - Varie les moments : répartis les extraits sur toute la durée s'il y a de la matière partout.
-- hook : texte affiché en haut de la vidéo pendant l'extrait, 8 mots au plus, qui donne envie de regarder jusqu'au \
-bout (une question, un enjeu, une réaction). Pas d'emoji. Il ne répète pas ce que l'image montre déjà. Il est \
+- hook : texte affiché sur la vidéo pendant l'extrait, 8 mots au plus, qui donne envie de regarder jusqu'au \
+bout (une question, un enjeu, une réaction). Pas d'emoji. Il ne répète pas ce que l'image montre déjà et ne \
+fait pas concurrence aux textes du jeu : si l'écran affiche déjà une question ou une consigne, le hook parle \
+d'autre chose (l'enjeu, le défi lancé au spectateur) au lieu d'ajouter une deuxième phrase du même genre. Il est \
 écrit dans la langue indiquée par <langue_des_textes>, même si la présentation ou la consigne sont dans une autre \
 langue.
+- place : où mettre le hook pour qu'il ne cache rien d'utile. Regarde les images de ce passage : textes du jeu \
+(question, réponses, score, chrono, dialogues, boutons), personnage, action. Le hook prend environ le quart de la \
+hauteur de l'écran, dans le haut ou dans le bas de l'image.
+  - « haut » : sur l'image, en haut, seulement si le haut de l'écran est vide ou sans importance (ciel, décor) \
+pendant tout l'extrait ;
+  - « bas » : sur l'image, en bas, seulement si le bas de l'écran est vide ou sans importance ;
+  - « bande » : la vidéo est un peu réduite et le hook va dans une bande au-dessus d'elle, sans rien cacher. \
+Choisis-la dès que le haut et le bas portent des informations (un quiz avec la question en haut et les réponses \
+en bas, un menu, une interface chargée) ou dans le doute.
 - title : 3 à 6 mots pour que l'utilisateur reconnaisse l'extrait (jamais affiché).
 - focus_x : où se passe l'action, de 0 (à gauche) à 1 (à droite), pour recadrer une vidéo large en vertical. 0.5 \
 dans le doute.
@@ -178,7 +192,8 @@ note : une ou deux phrases si quelque chose mérite l'attention de l'utilisateur
 
 def schema(platforms: list[str]) -> dict:
     text, num = {"type": "string"}, {"type": "number"}
-    clip = ai._obj({"video": {"type": "integer"}, "start": num, "end": num, "title": text, "hook": text, "focus_x": num, "common": text,
+    clip = ai._obj({"video": {"type": "integer"}, "start": num, "end": num, "title": text, "hook": text,
+                    "place": {"type": "string", "enum": ["haut", "bas", "bande"]}, "focus_x": num, "common": text,
                     "versions": {"type": "array", "items": ai._obj({
                         "platform": {"type": "string", "enum": platforms or ["x"]}, "text": text})}})
     return ai._obj({"clips": {"type": "array", "items": clip}, "note": text})
@@ -240,7 +255,8 @@ def parse(raw: str, platforms: list[str], videos: int = 1) -> tuple[list[Clip], 
                 if v["platform"] in platforms and v["platform"] not in versions:
                     versions[v["platform"]] = str(v["text"]).strip()[:5000]
             out.append(Clip(start=float(c["start"]), end=float(c["end"]), title=str(c.get("title") or "")[:120],
-                            hook=str(c.get("hook") or "")[:120], focus_x=float(c.get("focus_x", 0.5)),
+                            hook=str(c.get("hook") or "")[:120],
+                            place=c.get("place") if c.get("place") in ("haut", "bas", "bande") else "bande", focus_x=float(c.get("focus_x", 0.5)),
                             common=str(c.get("common") or "").strip()[:5000], versions=versions, video=vid))
         except (KeyError, TypeError, ValueError):
             continue
@@ -339,7 +355,7 @@ def clean_clips(got: list[Clip], ans: list[dict], min_s: int, max_s: int, count:
 
 def scenario_for(c: Clip, key: str, has_audio: bool, end_screen: bool, cta: str, fit: str) -> Scenario:
     scenes = [Scene(type="plein", media=key, start=c.start, duration=round(c.end - c.start, 2), text=c.hook,
-                    place="haut", fit=fit, focus_x=c.focus_x, focus_y=0.5, sound=has_audio)]
+                    place=c.place, fit=fit, focus_x=c.focus_x, focus_y=0.5, sound=has_audio)]
     if end_screen:
         scenes.append(Scene(type="fin", text=cta, duration=END_S))
     return Scenario(title=(c.title or "Extrait")[:120], style="punch", scenes=scenes)

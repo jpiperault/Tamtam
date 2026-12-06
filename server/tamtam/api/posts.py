@@ -5,6 +5,7 @@ import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
@@ -59,6 +60,7 @@ class PostIn(BaseModel):
     tiktok: dict[str, TikTokOptions] = Field(default_factory=dict)   # identifiant du compte TikTok → réglages
     youtube: dict[str, YouTubeOptions] = Field(default_factory=dict)  # identifiant de la chaîne YouTube → réglages
     auto_crop: bool = False             # recadrer les images au format conseillé de chaque réseau
+    comments: bool | None = None        # commentaires autorisés ; None = inchangé (appli Android), oui pour un nouveau post
     recycled_from: int | None = None    # post d'origine (nouvelle version d'un ancien post)
     mode: str = Field(default="draft", pattern="^(draft|now|at|queue)$")   # queue : prochain créneau libre
     scheduled_at: datetime | None = None
@@ -246,10 +248,11 @@ def _sched(body: PostIn) -> tuple[str, datetime | None]:
 
 async def insert_post(conn, body: PostIn, user_id: int, status: str, when: datetime | None) -> int:
     row = await fetchone(conn, "INSERT INTO posts(project_id, created_by, body, link_url, campaign, facebook_short_link, "
-                               "auto_crop, recycled_from, scheduled_at, status) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                               "auto_crop, recycled_from, scheduled_at, status, comments) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                                "RETURNING id",
                          (body.project_id, user_id, body.body, body.link_url.strip(), body.campaign.strip(),
-                          body.facebook_short_link, body.auto_crop, body.recycled_from, when, status))
+                          body.facebook_short_link, body.auto_crop, body.recycled_from, when, status,
+                          body.comments is not False))
     return row["id"]
 
 
@@ -259,6 +262,8 @@ async def update_post_row(conn, post_id: int, body: PostIn, status: str, when: d
                        "scheduled_at=%s, status=%s, updated_at=now() WHERE id=%s",
                        (body.body, body.link_url.strip(), body.campaign.strip(), body.facebook_short_link,
                         body.auto_crop, when, status, post_id))
+    if body.comments is not None:
+        await conn.execute("UPDATE posts SET comments=%s WHERE id=%s", (body.comments, post_id))
     if status != "draft":      # post terminé : la proposition de Claude ne sert plus
         await conn.execute("DELETE FROM post_tasks WHERE post_id=%s", (post_id,))
 
@@ -402,6 +407,44 @@ async def reschedule_post(post_id: int, body: ScheduleIn, user=Depends(current_u
     await conn.execute("UPDATE posts SET scheduled_at=%s, updated_at=now() WHERE id=%s", (when, post_id))
     await conn.commit()
     return await _post_full(conn, post_id)
+
+
+class CommentsIn(BaseModel):
+    enabled: bool
+
+
+# Réseaux où Tamtam sait fermer les commentaires : à la publication, et après pour ceux de LIVE_COMMENTS.
+COMMENT_CONTROL = ("x", "threads", "bluesky", "tiktok")
+LIVE_COMMENTS = ("bluesky",)
+
+
+@router.post("/posts/{post_id}/comments")
+async def set_comments(post_id: int, body: CommentsIn, request: Request, user=Depends(current_user),
+                       conn=Depends(get_conn)):
+    """Autorise ou ferme les commentaires. Avant la publication : simple réglage du post. Après : appliqué tout de
+    suite sur les réseaux qui le permettent (Bluesky) ; les autres sont listés dans `unchanged`."""
+    post = await fetchone(conn, "SELECT id FROM posts WHERE id=%s", (post_id,))
+    if not post:
+        raise HTTPException(404, "post introuvable")
+    targets = await fetchall(conn, "SELECT platform, social_account_id, external_id FROM post_targets "
+                                   "WHERE post_id=%s AND status='published' AND external_id <> ''", (post_id,))
+    await conn.execute("UPDATE posts SET comments=%s, updated_at=now() WHERE id=%s", (body.enabled, post_id))
+    await conn.commit()
+    changed, unchanged, errors = [], [], []
+    for t in targets:
+        if t["platform"] not in LIVE_COMMENTS or not t["social_account_id"]:
+            unchanged.append(t["platform"])
+            continue
+        try:
+            acc = await worker.account_with_token(request.app.state.pool, request.app.state.vault,
+                                                  t["social_account_id"])
+            if not acc.get("simulated"):
+                await platforms.bluesky.set_comments(acc, t["external_id"], body.enabled)
+            changed.append(t["platform"])
+        except (platforms.PublishError, httpx.HTTPError) as exc:
+            errors.append(f"{platforms.LABELS[t['platform']]} : {exc}")
+    return {**await _post_full(conn, post_id), "changed": changed, "unchanged": sorted(set(unchanged)),
+            "errors": errors}
 
 
 @router.post("/posts/{post_id}/retry")

@@ -122,7 +122,8 @@ def post_settings(opts: dict, info: dict, is_video: bool) -> dict:
                            "en public ?). Modifiez le post, puis réessayez.")
     disclose = bool(opts.get("disclose"))
     out = {"privacy_level": privacy,
-           "disable_comment": not opts.get("allow_comment") or bool(info.get("comment_disabled")),
+           "disable_comment": (not opts.get("allow_comment") or opts.get("comments") is False
+                               or bool(info.get("comment_disabled"))),
            "brand_organic_toggle": disclose and bool(opts.get("brand_organic")),
            "brand_content_toggle": disclose and bool(opts.get("brand_content"))}
     if out["brand_content_toggle"] and privacy == "SELF_ONLY":
