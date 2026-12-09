@@ -23,8 +23,11 @@ from ..video import clips, look as look_mod, music as music_mod, runner, scenari
 from ..video.look import Look
 from .ai import _settings, _used_today
 from .common import current_user, fetchall, fetchone, get_conn, project_or_404
-from .posts import PostIn, TikTokOptions, YouTubeOptions, _needs_review, _validate, _write, insert_post
+from .posts import (PostIn, TikTokOptions, YouTubeOptions, _needs_review, _validate, _write, content_hash,
+                    insert_post)
 from .projects import MEDIA_COLS, MINE, check_look, media_out
+
+MAX_LANGS = 4          # langues en plus de la principale, pour une série
 
 router = APIRouter()
 _log = log.get("api.series")
@@ -187,6 +190,8 @@ class SeriesIn(BaseModel):
     fit: str = Field(default="auto", pattern="^(auto|remplir)$")      # remplir : recadrer une vidéo large
     instructions: str = Field(default="", max_length=2000)
     language: str = Field(default=ai.VIDEO_LANGUAGE, pattern=ai.LANGUAGE_PATTERN)   # langue du texte affiché
+    # Langues en plus (avec Claude) : chaque extrait donne aussi une vidéo et un post dans chacune
+    languages: list[str] = Field(default_factory=list, max_length=MAX_LANGS)
     tone: str = Field(default="", pattern="^(|enthousiaste|pro|decontracte|humour)$")   # comme les posts classiques
     theme: str = ""                              # vide : thème par défaut du projet ; « mien » : Mon thème
     format: str = Field(default="", pattern="^(|carre|paysage)$")
@@ -195,6 +200,14 @@ class SeriesIn(BaseModel):
     tiktok: TikTokOptions = Field(default_factory=TikTokOptions)    # mêmes réglages pour chaque post
     youtube_privacy: str = Field(default="public", pattern="^(public|unlisted|private)$")
     schedule: ScheduleIn = Field(default_factory=ScheduleIn)
+
+
+def extra_languages(st: dict) -> list[str]:
+    """Langues en plus de la langue principale (vide pour les séries d'avant la 1.28 et sans Claude)."""
+    if st.get("mode") != "claude":
+        return []
+    main = st.get("language", ai.VIDEO_LANGUAGE)
+    return [x for x in dict.fromkeys(st.get("languages") or []) if x in ai.LANGUAGES and x != main][:MAX_LANGS]
 
 
 def video_ids(s: dict) -> list[int]:
@@ -229,7 +242,7 @@ async def _series(conn, series_id: int, lock: bool = False) -> dict:
 
 
 async def series_out(conn, s: dict) -> dict:
-    videos = await fetchall(conn, "SELECT v.id, v.clip, v.status, v.progress, v.error, v.attach_note, v.post_id, v.music, "
+    videos = await fetchall(conn, "SELECT v.id, v.clip, v.status, v.progress, v.error, v.attach_note, v.post_id, v.music, v.language, "
                                   "v.scenario->>'title' AS title, m.token, m.ext, m.id AS result_id FROM videos v "
                                   "LEFT JOIN media m ON m.id=v.result_id WHERE v.series_id=%s ORDER BY v.clip, v.id",
                             (s["id"],))
@@ -243,7 +256,7 @@ async def series_out(conn, s: dict) -> dict:
         items.append({"video_id": v["id"], "clip": v["clip"], "title": v["title"], "status": v["status"],
                       "progress": v["progress"], "error": v["error"], "attach_note": v["attach_note"],
                       "url": f"/m/{v['token']}{v['ext']}" if v["token"] else "", "result_id": v["result_id"],
-                      "music": v["music"],
+                      "music": v["music"], "language": v["language"],
                       "post": {"id": p["id"], "status": p["status"], "scheduled_at": p["scheduled_at"],
                                "excerpt": p["body"][:160]} if p else None})
     out = {k: s[k] for k in COLS.split(", ")}
@@ -300,6 +313,11 @@ async def create_series(project_id: int, body: SeriesIn, request: Request, user=
     if body.schedule.enabled and body.schedule.mode == "slots" and not project["slots"]:
         raise HTTPException(422, "ce projet n'a pas de créneaux de publication : ajoutez-en (Projets → Créneaux) ou "
                                  "choisissez « tous les N jours »")
+    if any(x not in ai.LANGUAGES for x in body.languages):
+        raise HTTPException(422, "langue non prise en charge")
+    body.languages = [x for x in dict.fromkeys(body.languages) if x != body.language]
+    if body.languages and body.mode != "claude":
+        raise HTTPException(422, "les autres langues demandent Claude pour traduire : choisissez « Claude choisit »")
     if body.mode == "claude":
         s = await _settings(conn)
         if not s["api_key_enc"] and not state.settings.simulation:
@@ -376,7 +394,10 @@ async def produce_series(series_id: int, request: Request, user=Depends(current_
     if s["status"] != "review":
         raise HTTPException(409, "cette série n'attend pas de validation")
     try:
-        await produce(conn, s)
+        trans = await translate_clips(request.app.state, conn, s)
+        await produce(conn, s, trans)
+    except ai.AIError as exc:
+        raise HTTPException(502, f"traduction impossible : {exc}") from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     await conn.commit()
@@ -432,9 +453,71 @@ async def _look(conn, project: dict, st: dict) -> dict:
     return look
 
 
-async def produce(conn, s: dict) -> None:
-    """Dans la transaction de l'appelant : une vidéo et un post brouillon par extrait, vidéos mises en file."""
+async def translate_clips(state, conn, s: dict) -> dict:
+    """Textes de chaque extrait dans les langues en plus : {n: {langue: {hook, common, versions, cta}}}.
+    Un appel à Claude par langue (par paquets de 40 textes), chacun compté comme une rédaction."""
+    st = s["settings"]
+    extras = extra_languages(st)
+    if not extras:
+        return {}
+    project = await project_or_404(conn, s["project_id"])
+    cs = [se.Clip(**c) for c in s["clips"]]
+    platforms = _platforms(await fetchall(conn, "SELECT id, platform FROM social_accounts WHERE project_id=%s AND "
+                                                "id = ANY(%s)", (s["project_id"], st["account_ids"])))
+    cta = ai.cta_for(st["cta"], st.get("language", ai.VIDEO_LANGUAGE))
+    custom = cta not in ai.DEFAULT_CTA.values()
+    chunks = []
+    for lang in extras:
+        items = [{"key": "cta", "kind": "cta", "platforms": [], "language": lang, "text": cta}] if custom else []
+        for n, c in enumerate(cs):
+            if c.hook:
+                items.append({"key": f"{n}.h", "kind": "hook", "platforms": [], "language": lang, "text": c.hook})
+            if c.common:
+                items.append({"key": f"{n}.c", "platforms": platforms, "language": lang, "text": c.common})
+            items += [{"key": f"{n}.{p}", "platform": p, "language": lang, "text": t} for p, t in c.versions.items() if t]
+        chunks += [(lang, items[i:i + 40]) for i in range(0, len(items), 40)]
+    ai_s = await _settings(conn)
+    got: dict[str, dict[str, str]] = {lang: {} for lang in extras}
+    if ai_s["api_key_enc"]:
+        if await _used_today(conn) + len(chunks) > ai_s["daily_limit"]:
+            raise ValueError(f"limite de {ai_s['daily_limit']} rédactions par jour atteinte : la traduction de la "
+                             "série n'est pas possible aujourd'hui (réglable dans Administration)")
+        key = state.vault.open(ai_s["api_key_enc"])
+        drafts = await asyncio.gather(*(ai.translate(key, ai_s["model"], project, items, False)
+                                        for _, items in chunks), return_exceptions=True)
+        for (lang, _), d in zip(chunks, drafts):
+            ok = not isinstance(d, BaseException)
+            await conn.execute("INSERT INTO ai_calls(user_id, project_id, model, input_tokens, output_tokens, ok) "
+                               "VALUES (%s,%s,%s,%s,%s,%s)",
+                               (s["created_by"], s["project_id"], d.model if ok else ai_s["model"],
+                                d.input_tokens if ok else 0, d.output_tokens if ok else 0, ok))
+            if not ok:
+                raise d if isinstance(d, ai.AIError) else ai.AIError("Claude n'a pas répondu : relancez")
+            got[lang].update(d.versions)
+    elif state.settings.simulation:
+        for lang, items in chunks:
+            got[lang].update(ai.simulated_translate(items).versions)
+    else:
+        raise ValueError("Claude n'est pas configuré : les autres langues ne peuvent pas être traduites")
+    out: dict = {}
+    for n, c in enumerate(cs):
+        for lang in extras:
+            t = got[lang]
+            out.setdefault(n, {})[lang] = {
+                "hook": " ".join(t.get(f"{n}.h", c.hook).split())[:120], "common": t.get(f"{n}.c", c.common)[:5000],
+                "versions": {p: t.get(f"{n}.{p}", v)[:5000] for p, v in c.versions.items()},
+                "cta": t.get("cta", cta)[:60] if custom else ai.cta_for("", lang)}
+    return out
+
+
+async def produce(conn, s: dict, trans: dict | None = None) -> None:
+    """Dans la transaction de l'appelant : une vidéo et un post brouillon par extrait et par langue, vidéos mises en
+    file. Avec plusieurs langues, les posts d'un extrait sont reliés comme dans « Nouveau post » (un par langue) ;
+    un compte réglé sur une langue en plus reçoit le post de cette langue, les autres celui de la langue principale."""
     st, project = s["settings"], await project_or_404(conn, s["project_id"])
+    trans = trans or {}
+    extras = [x for x in extra_languages(st) if all(x in trans.get(n, {}) for n in range(len(s["clips"])))]
+    main = st.get("language", ai.VIDEO_LANGUAGE)
     longs = await _videos(conn, s, lock=True)
     ans = analyses((await fetchone(conn, "SELECT analysis FROM video_series WHERE id=%s", (s["id"],)))["analysis"])
     used = {se.Clip(**c).video or 0 for c in s["clips"]}
@@ -442,39 +525,56 @@ async def produce(conn, s: dict) -> None:
         raise ValueError("une des vidéos longues a été supprimée de la médiathèque" if len(longs) > 1 else
                          "la vidéo longue a été supprimée de la médiathèque")
     look = await _look(conn, project, st)
-    accounts = await fetchall(conn, "SELECT id, platform FROM social_accounts WHERE project_id=%s AND id = ANY(%s)",
-                              (s["project_id"], st["account_ids"]))
+    accounts = await fetchall(conn, "SELECT id, platform, language FROM social_accounts WHERE project_id=%s AND "
+                                    "id = ANY(%s)", (s["project_id"], st["account_ids"]))
+    by_lang = {lang: [a for a in accounts if a["language"] == lang] for lang in extras}
+    by_lang[main] = [a for a in accounts if a["language"] not in extras]
     tiktok = TikTokOptions(**st["tiktok"])
     songs = []
     if st.get("music"):      # séries créées avant la 1.22 : sans musique, comme avant
         songs = await fetchall(conn, "SELECT id, title, author, license, source_url, mood, duration_s, bpm FROM music "
                                      "ORDER BY created_at DESC, id DESC LIMIT 60")
     style = look_mod.BASE.get(look.get("theme") or "punch", look.get("theme") or "punch")
+    k = 0
     for n, raw in enumerate(s["clips"]):
-        c = se.Clip(**raw)
-        m, an = longs[c.video or 0], ans[c.video or 0]
+        base = se.Clip(**raw)
+        m, an = longs[base.video or 0], ans[base.video or 0]
         key = f"m{m['id']}"
         media = {key: {"media_id": m["id"], "kind": "video", "name": m["filename"][:120],
-                       **{k: an[k] for k in ("width", "height", "duration", "has_audio")}}}
+                       **{k2: an[k2] for k2 in ("width", "height", "duration", "has_audio")}}}
         song = music_mod.pick(style, songs, n)
-        x, notes = sc.clean(se.scenario_for(c, key, an["has_audio"] and st.get("sound", True), st["end_screen"],
-                                         ai.cta_for(st["cta"], st.get("language", ai.VIDEO_LANGUAGE)), st["fit"]), media)
-        body = PostIn(project_id=s["project_id"], body=c.common, account_ids=[a["id"] for a in accounts],
-                      overrides={str(a["id"]): c.versions[a["platform"]] for a in accounts
-                                 if c.versions.get(a["platform"]) and c.versions[a["platform"]] != c.common},
-                      tiktok={str(a["id"]): tiktok for a in accounts if a["platform"] == "tiktok"},
-                      youtube={str(a["id"]): YouTubeOptions(title=(c.title or c.hook)[:100], privacy=st["youtube_privacy"])
-                               for a in accounts if a["platform"] == "youtube"})
-        post_id = await insert_post(conn, body, s["created_by"], "draft", None)
-        await _write(conn, post_id, body, accounts, [])
-        await conn.execute("UPDATE posts SET series_id=%s WHERE id=%s", (s["id"], post_id))
-        await conn.execute(
-            "INSERT INTO videos(project_id, scenario, media, logo_id, source, notes, created_by, look, series_id, clip, "
-            "post_id, music, language, status, queued_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued', "
-            "now() + make_interval(secs => %s))",
-            (s["project_id"], Jsonb(x.model_dump()), Jsonb(media), st["logo_id"], s["source"] or "série", Jsonb(notes),
-             s["created_by"], Jsonb(look), s["id"], n, post_id, Jsonb(music_mod.choice(song)) if song else None,
-             st.get("language", ai.VIDEO_LANGUAGE), n / 1000))
+        group_id = (await fetchone(conn, "SELECT nextval('post_groups_seq') AS n"))["n"] if extras else None
+        original = None
+        for lang in [main, *extras]:
+            t = trans[n][lang] if lang != main else None
+            c = base.model_copy(update={"hook": t["hook"], "common": t["common"], "versions": t["versions"]}) if t else base
+            cta = t["cta"] if t else ai.cta_for(st["cta"], main)
+            accs = by_lang[lang]
+            x, notes = sc.clean(se.scenario_for(c, key, an["has_audio"] and st.get("sound", True), st["end_screen"],
+                                                cta, st["fit"]), media)
+            body = PostIn(project_id=s["project_id"], body=c.common, account_ids=[a["id"] for a in accs],
+                          overrides={str(a["id"]): c.versions[a["platform"]] for a in accs
+                                     if c.versions.get(a["platform"]) and c.versions[a["platform"]] != c.common},
+                          tiktok={str(a["id"]): tiktok for a in accs if a["platform"] == "tiktok"},
+                          youtube={str(a["id"]): YouTubeOptions(title=((c.hook if t else c.title) or c.hook)[:100],
+                                                                 privacy=st["youtube_privacy"])
+                                   for a in accs if a["platform"] == "youtube"})
+            post_id = await insert_post(conn, body, s["created_by"], "draft", None)
+            await _write(conn, post_id, body, accs, [])
+            await conn.execute("UPDATE posts SET series_id=%s WHERE id=%s", (s["id"], post_id))
+            if group_id:
+                mark = await content_hash(conn, original) if original else None
+                await conn.execute("UPDATE posts SET language=%s, group_id=%s, source_hash=%s WHERE id=%s",
+                                   (lang, group_id, mark, post_id))
+                original = original or post_id
+            await conn.execute(
+                "INSERT INTO videos(project_id, scenario, media, logo_id, source, notes, created_by, look, series_id, clip, "
+                "post_id, music, language, status, queued_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued', "
+                "now() + make_interval(secs => %s))",
+                (s["project_id"], Jsonb(x.model_dump()), Jsonb(media), st["logo_id"], s["source"] or "série", Jsonb(notes),
+                 s["created_by"], Jsonb(look), s["id"], n, post_id, Jsonb(music_mod.choice(song)) if song else None,
+                 lang, k / 1000))
+            k += 1
     await conn.execute("UPDATE video_series SET status='producing', progress=0 WHERE id=%s", (s["id"],))
 
 
@@ -493,7 +593,8 @@ async def _post_in(conn, post: dict, when: datetime) -> PostIn:
                   mode="at", scheduled_at=when)
 
 
-async def _slot_times(conn, s: dict, st: dict, ready: list[dict], taken: list[dict], tz: str) -> list[datetime]:
+async def _slot_times(conn, s: dict, st: dict, ready: list[dict], taken: list[dict], tz: str,
+                      n: int) -> list[datetime]:
     """Créneaux libres du projet pour les posts prêts, comme une campagne : à partir de maintenant (ou du premier
     jour choisi), après le dernier post déjà programmé de la série, sans prendre une heure déjà occupée."""
     from zoneinfo import ZoneInfo
@@ -507,14 +608,15 @@ async def _slot_times(conn, s: dict, st: dict, ready: list[dict], taken: list[di
         after = max(after, taken[0]["scheduled_at"].astimezone(timezone.utc))
     own = {p["scheduled_at"] for p in ready if p["scheduled_at"]}
     busy = await slots_mod.taken(conn, s["project_id"]) - own
-    return slots_mod.upcoming(project["slots"], tz, busy, after, len(ready))
+    return slots_mod.upcoming(project["slots"], tz, busy, after, n)
 
 
 async def schedule(conn, s: dict, user: dict, tz: str) -> str:
     """Programme les brouillons de la série qui ont leur vidéo. Renvoie ce qui n'a pas pu l'être (texte vide sinon)."""
     st = s["settings"]["schedule"]
-    rows = await fetchall(conn, "SELECT p.* FROM posts p JOIN videos v ON v.post_id=p.id AND v.series_id=%s "
-                                "WHERE p.series_id=%s ORDER BY v.clip FOR UPDATE OF p", (s["id"], s["id"]))
+    rows = await fetchall(conn, "SELECT p.*, v.clip AS clip_n FROM posts p JOIN videos v ON v.post_id=p.id AND "
+                                "v.series_id=%s WHERE p.series_id=%s ORDER BY v.clip, v.id FOR UPDATE OF p",
+                          (s["id"], s["id"]))
     ready = []
     problems = []
     for p in rows:
@@ -525,23 +627,35 @@ async def schedule(conn, s: dict, user: dict, tz: str) -> str:
         if not has_video:
             problems.append(f"Post {len(ready) + len(problems) + 1} : sa vidéo n'est pas prête ou pas ajoutée.")
             continue
+        if p["group_id"] and not await fetchone(conn, "SELECT 1 FROM post_targets WHERE post_id=%s AND "
+                                                      "social_account_id IS NOT NULL", (p["id"],)):
+            # langue en plus sans compte réglé sur elle : le post attend qu'on lui choisisse des comptes
+            name = ai.LANGUAGES.get(p["language"], p["language"])
+            problems.append(f"Post en {name} resté en brouillon : aucun compte choisi n'est réglé sur cette langue.")
+            continue
         ready.append(p)
+    # Les versions d'un même extrait (une par langue) partent ensemble, sur le même créneau.
+    clips_ready = list(dict.fromkeys(p["clip_n"] for p in ready))
     taken = await fetchall(conn, "SELECT scheduled_at FROM posts WHERE series_id=%s AND status IN "
                                  "('scheduled','review','publishing','done') AND scheduled_at IS NOT NULL "
                                  "ORDER BY scheduled_at DESC LIMIT 1", (s["id"],))
     if st.get("mode") == "slots":
-        times = await _slot_times(conn, s, st, ready, taken, tz)
-        if len(times) < len(ready):
-            problems.append(f"{len(ready) - len(times)} post(s) sans créneau libre : ajoutez des créneaux au projet "
+        times = await _slot_times(conn, s, st, ready, taken, tz, len(clips_ready))
+        if len(times) < len(clips_ready):
+            left = sum(1 for p in ready if p["clip_n"] in clips_ready[len(times):])
+            problems.append(f"{left} post(s) sans créneau libre : ajoutez des créneaux au projet "
                             "puis relancez la programmation.")
     else:
         first = date.fromisoformat(st["start"]) if st.get("start") else date.today() + timedelta(days=1)
         if taken:      # programmation reprise : à la suite des posts déjà programmés de la série
             last = taken[0]["scheduled_at"].astimezone(timezone.utc)
             first = max(first, (last + timedelta(days=st["every_days"])).date())
-        times = se.post_times(len(ready), first, st["hour"], st["every_days"], tz)
+        times = se.post_times(len(clips_ready), first, st["hour"], st["every_days"], tz)
+    when_for = dict(zip(clips_ready, times))
     done = 0
-    for p, when in zip(ready, times):
+    for p in ready:
+        if (when := when_for.get(p["clip_n"])) is None:
+            continue
         body = await _post_in(conn, p, when)
         try:
             async with conn.transaction():
@@ -630,7 +744,8 @@ async def analyse_one(app, s: dict) -> None:
     platforms = _platforms(accounts) or ["instagram"]
     brief = {"name": ai.name_for(project, st.get("language", ai.VIDEO_LANGUAGE)), "description": project["description"], "count": st["count"],
              "min_s": st["min_s"], "max_s": st["max_s"], "instructions": st["instructions"], "platforms": platforms,
-             "tone": st.get("tone", ""), "language": st.get("language", ai.VIDEO_LANGUAGE), "videos": len(ans)}
+             "tone": st.get("tone", ""), "language": st.get("language", ai.VIDEO_LANGUAGE), "videos": len(ans),
+             "post_language": st.get("language", ai.VIDEO_LANGUAGE) if extra_languages(st) else ""}
     real = st["mode"] == "claude" and bool(ai_settings["api_key_enc"])
     note, source = "", "repérage automatique"
     if real:
@@ -668,7 +783,7 @@ async def analyse_one(app, s: dict) -> None:
                                  (Jsonb([c.model_dump() for c in chosen]), note, source, s["id"]))
         row = await cur.fetchone()
         if row and not st["review"]:
-            await produce(conn, row)
+            await produce(conn, row, await translate_clips(state, conn, row))
         await conn.commit()
 
 

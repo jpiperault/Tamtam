@@ -183,7 +183,8 @@ les règles de ce réseau et en respectant la longueur indiquée.
 - Respecte le ton demandé dans <ton>.
 - Si une image montre une information personnelle (nom réel, numéro, adresse, conversation) ou un contenu réservé \
 aux adultes, écarte ce passage et signale-le dans note.
-- Écris dans la langue de la présentation, sauf consigne contraire.
+- Écris dans la langue indiquée par <langue_des_posts> s'il y en a une, sinon dans celle de la présentation, sauf \
+consigne contraire.
 
 note : une ou deux phrases si quelque chose mérite l'attention de l'utilisateur ; sinon vide.
 
@@ -232,7 +233,9 @@ def build_content(paths: list[Path], ans: list[dict], brief: dict) -> list[dict]
                    + json.dumps(ai.constraints(brief["platforms"], False, ["video"]), ensure_ascii=False)
                    + "\n</reseaux>\n\n<ton>" + ai.TONES.get(brief.get("tone", ""), ai.TONES[""]) + "</ton>\n\n"
                    "<langue_des_textes>" + ai.LANGUAGES.get(brief.get("language", ""), ai.LANGUAGES[ai.VIDEO_LANGUAGE])
-                   + "</langue_des_textes>\n\n<appli>\n" + json.dumps(info, ensure_ascii=False, indent=1) + "\n</appli>\n\n"
+                   + "</langue_des_textes>\n\n"
+                   + (f"<langue_des_posts>{ai.LANGUAGES[brief['post_language']]}</langue_des_posts>\n\n"
+                      if brief.get("post_language") in ai.LANGUAGES else "") + "<appli>\n" + json.dumps(info, ensure_ascii=False, indent=1) + "\n</appli>\n\n"
                    "<consigne>\n" + (brief["instructions"].strip() or "(aucune)") + "\n</consigne>\n\n"
                    "Choisis les extraits et renvoie le JSON demandé."})
     return blocks

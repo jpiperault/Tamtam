@@ -611,6 +611,7 @@ def translate_schema(keys: list[str]) -> dict:
 
 
 TITLE_MAX = 100      # titre YouTube
+SHORT_KINDS = {"hook": 120, "cta": 60}      # texte affiché sur une vidéo de série, bouton de l'écran de fin
 
 
 def item_platforms(i: dict) -> list[str]:
@@ -621,6 +622,8 @@ def item_platforms(i: dict) -> list[str]:
 def item_limit(i: dict, has_link: bool) -> int:
     if i.get("kind") == "title":
         return TITLE_MAX
+    if i.get("kind") in SHORT_KINDS:
+        return SHORT_KINDS[i["kind"]]
     return min([RULES[p]["text"] - (X_URL_LENGTH + 1 if has_link and p == "x" else 0) for p in item_platforms(i)],
                default=10000)
 
@@ -628,6 +631,8 @@ def item_limit(i: dict, has_link: bool) -> int:
 def item_too_long(i: dict, text: str, has_link: bool) -> bool:
     if i.get("kind") == "title":
         return len(text) > TITLE_MAX
+    if i.get("kind") in SHORT_KINDS:
+        return len(text) > SHORT_KINDS[i["kind"]]
     return any(too_long(p, text, has_link) for p in item_platforms(i))
 
 
@@ -636,6 +641,9 @@ async def translate(api_key: str, model: str, project: dict, items: list[dict], 
     keys = [i["key"] for i in items]
     data = [{"cle": i["key"], "reseau": ", ".join(LABELS.get(p, p) for p in item_platforms(i)) or "tous",
              **({"type": "titre de la vidéo, sur une seule ligne"} if i.get("kind") == "title" else {}),
+             **({"type": "texte affiché sur la vidéo : une ligne courte, sans emoji"} if i.get("kind") == "hook"
+                else {}),
+             **({"type": "texte du bouton de l'écran de fin : quelques mots"} if i.get("kind") == "cta" else {}),
              "langue": LANGUAGES[i["language"]], "longueur_max": item_limit(i, has_link), "texte": i["text"],
              **({"nom_du_projet_dans_cette_langue": n} if (n := (project.get("names") or {}).get(i["language"])) else {})}
             for i in items]

@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../api.js";
 import { useApp } from "../App.jsx";
 import { DEFAULT_CTA, VIDEO_LANGS, fmtDateTime, withLanguage } from "../rules.js";
+
+const LANG_NAME = Object.fromEntries(VIDEO_LANGS);
+const MAX_LANGS = 4;      // langues en plus de la principale
 import { Chip, Icon, Loading, Net, POST_STATUS, useLoad, useRun } from "../ui.jsx";
 import { MusicDialog, MusicPicker } from "./Music.jsx";
 
@@ -62,10 +65,11 @@ function NewSeries({ project, onCreated }) {
   const fileRef = useRef(null);
   const [sending, setSending] = useState(null);
   const [f, setF] = useState({ media_ids: [], mode: "claude", tone: "", count: 0, min_s: 12, max_s: 25, review: false, end_screen: true, music: true, sound: true,
-    cta: DEFAULT_CTA.en, language: "en", fit: "auto", instructions: "", theme: "", format: "", logo_id: null, account_ids: [],
+    cta: DEFAULT_CTA.en, language: "en", languages: (project.languages || []).filter((l) => l !== "en" && LANG_NAME[l]).slice(0, MAX_LANGS), fit: "auto", instructions: "", theme: "", format: "", logo_id: null, account_ids: [],
     tiktok: { privacy_level: "", allow_comment: true, allow_duet: false, allow_stitch: false }, youtube_privacy: "public",
     schedule: { enabled: true, start: tomorrow(), hour: "18:00", every_days: 1, mode: project.slots?.length ? "slots" : "days" } });
   const set = (p) => setF((x) => ({ ...x, ...p }));
+  const extras = f.mode === "claude" ? f.languages.filter((l) => l !== f.language) : [];
   const longs = (lib.data || []).filter((m) => m.kind === "video" && (m.duration_s || 0) >= MIN_LONG && !m.filename?.startsWith("video-promo-"));
   const images = (lib.data || []).filter((m) => m.kind === "image");
   const accounts = (accs.data || []).filter((a) => a.status !== "disabled");
@@ -78,7 +82,7 @@ function NewSeries({ project, onCreated }) {
     if (m) { await lib.reload(); setF((x) => ({ ...x, media_ids: x.media_ids.length < MAX_VIDEOS ? [...new Set([...x.media_ids, m.id])] : x.media_ids })); }
   };
   const create = async () => {
-    const body = { ...f, count: Number(f.count), min_s: Number(f.min_s), max_s: Number(f.max_s),
+    const body = { ...f, languages: extras, count: Number(f.count), min_s: Number(f.min_s), max_s: Number(f.max_s),
       schedule: { ...f.schedule, enabled: f.schedule.enabled && f.account_ids.length > 0, every_days: Number(f.schedule.every_days) } };
     const s = await run(() => api.post(`/projects/${projectId}/series`, body), "Analyse lancée : vous pouvez quitter cette page");
     if (s) onCreated(s);
@@ -137,8 +141,15 @@ function NewSeries({ project, onCreated }) {
           <label className="field">Durée min. (s)<input className="input" type="number" min={8} max={30} value={f.min_s} onChange={(e) => set({ min_s: e.target.value })} /></label>
           <label className="field">Durée max. (s)<input className="input" type="number" min={8} max={30} value={f.max_s} onChange={(e) => set({ max_s: e.target.value })} /></label>
         </div>
-        <label className="field">Langue du texte affiché sur les vidéos<select id="series-language" className="select" value={f.language} onChange={(e) => setF((x) => withLanguage(x, e.target.value))}>
+        <label className="field">{extras.length ? "Langue principale (vidéos et posts)" : "Langue du texte affiché sur les vidéos"}<select id="series-language" className="select" value={f.language} onChange={(e) => setF((x) => ({ ...withLanguage(x, e.target.value), languages: x.languages.filter((l) => l !== e.target.value) }))}>
           {VIDEO_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        {f.mode === "claude" && <div className="field" id="series-languages"><span className="label">Publier aussi en (facultatif)</span>
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>{VIDEO_LANGS.filter(([v]) => v !== f.language).map(([v, l]) => (
+            <label key={v} className="check small series-lang"><input type="checkbox" value={v} checked={f.languages.includes(v)}
+              disabled={!f.languages.includes(v) && f.languages.length >= MAX_LANGS}
+              onChange={(e) => set({ languages: e.target.checked ? [...f.languages, v] : f.languages.filter((x) => x !== v) })} /><span>{l}</span></label>))}</div>
+          {extras.length > 0 && <span className="small muted">Claude écrit tout en {LANG_NAME[f.language].toLowerCase()}, puis traduit le texte de chaque vidéo et chaque post : une vidéo et un post de plus par extrait et par langue ({extras.length} rédaction{extras.length > 1 ? "s" : ""} Claude de plus). Les comptes réglés sur une de ces langues (page Comptes) reçoivent ses posts ; les autres, ceux de la langue principale.</span>}
+        </div>}
         {f.mode === "claude" && <label className="field">Ton des posts<select id="series-tone" className="select" value={f.tone} onChange={(e) => set({ tone: e.target.value })}>
           <option value="">Selon le projet</option><option value="enthousiaste">Enthousiaste</option><option value="pro">Pro</option>
           <option value="decontracte">Décontracté</option><option value="humour">Humour</option></select></label>}
@@ -211,7 +222,7 @@ function NewSeries({ project, onCreated }) {
       <dl>
         <dt>Vidéos</dt><dd>{picked.length ? `${picked.length} · ${mmss(total)}` : "aucune"}</dd>
         <dt>Extraits</dt><dd>{Number(f.count) ? f.count : "selon la vidéo"}, {f.min_s} à {f.max_s} s · {f.mode === "claude" ? "choisis par Claude" : "repérage automatique"}</dd>
-        <dt>Langue</dt><dd>{(VIDEO_LANGS.find(([v]) => v === f.language) || [, f.language])[1]}</dd>
+        <dt>{extras.length ? "Langues" : "Langue"}</dt><dd>{[f.language, ...extras].map((l) => LANG_NAME[l] || l).join(", ")}{extras.length ? ` · une vidéo et un post par langue` : ""}</dd>
         <dt>Apparence</dt><dd>Thème {themeName} · {f.format === "carre" ? "carré" : f.format === "paysage" ? "paysage" : "vertical"}</dd>
         <dt>Son</dt><dd>{[f.music && songs.data?.tracks?.length ? "musique" : "", f.sound ? "son des vidéos" : ""].filter(Boolean).join(" + ") || "muet"}</dd>
         <dt>Posts</dt><dd>{chosen.length ? <span className="row" style={{ gap: 3 }}>{chosen.map((a) => <Net key={a.id} platform={a.platform} size="s" />)}</span> : "brouillons sans compte"}</dd>
@@ -345,7 +356,7 @@ function Detail({ id, onBack }) {
       {s.items.length > 0 && <div className="card flush">{s.items.map((i) => {
         const [vt, vl] = VIDEO[i.status] || ["neutral", i.status];
         const ps = i.post ? POST_STATUS[i.post.status] || ["neutral", i.post.status] : null;
-        const c = s.clips[i.clip];
+        const c = s.clips[i.clip], langs = s.settings.languages?.length > 0;
         return (
           <div key={i.video_id} className="post-row series-item" data-status={i.status}>
             <div className="post-when">{c ? `${many ? `Vidéo ${(c.video || 0) + 1} · ` : ""}${mmss(c.start)} → ${mmss(c.end)}` : ""}</div>
@@ -353,8 +364,8 @@ function Detail({ id, onBack }) {
               <div className="row" style={{ alignItems: "flex-start", flexWrap: "nowrap", gap: 10 }}>
                 {i.url ? <video src={i.url} controls preload="metadata" className="prep-media" /> : <div className="prep-media series-wait"><Icon name="clock" /></div>}
                 <div className="stack grow" style={{ gap: 4, minWidth: 0 }}>
-                  <b>{i.title || `Extrait ${i.clip + 1}`}</b>
-                  {c?.hook && <span className="small">« {c.hook} »</span>}
+                  <b>{i.title || `Extrait ${i.clip + 1}`}{langs && i.language ? <span className="muted series-item-lang"> · {LANG_NAME[i.language] || i.language}</span> : ""}</b>
+                  {c?.hook && (!langs || i.language === s.settings.language) && <span className="small">« {c.hook} »</span>}
                   {i.post && <div className="post-body small">{i.post.excerpt || <span className="muted">Post sans texte</span>}</div>}
                 </div>
               </div>

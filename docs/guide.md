@@ -471,6 +471,13 @@ côté du bouton. **Retour** ou un clic sur une étape déjà faite permet de re
    pouvez changer cette **Position du texte** pour chacun. Choisissez le **ton** des posts et la
    **langue du texte affiché sur les vidéos** (anglais par défaut ; le texte des posts reste dans la langue de la
    présentation, sauf consigne contraire).
+   **Publier aussi en** (avec Claude) : cochez jusqu'à 4 autres langues. Les langues de **Projets → Langues** sont
+   cochées d'office. Claude écrit alors tout (texte des vidéos et posts) dans la **langue principale**, puis traduit
+   chaque extrait au moment de la fabrication. Chaque extrait donne **une vidéo et un post par langue**, reliés comme
+   un post en plusieurs langues de « Nouveau post ». Un compte réglé sur une de ces langues (page **Comptes**) reçoit
+   les posts de cette langue ; les autres comptes reçoivent ceux de la langue principale. Une langue sans compte garde
+   ses posts en brouillon : ouvrez-les pour choisir les comptes. Les versions d'un même extrait sont programmées à la
+   même heure. Chaque langue en plus compte une rédaction Claude de plus.
    Sans Claude, le **repérage automatique** prend les passages les plus animés, répartis sur
    toute la vidéo (avec plusieurs vidéos : selon la durée de chacune, au moins un extrait par vidéo quand c'est
    possible), sans texte. Choisissez le nombre (ou « selon la vidéo ») et la durée des extraits. Cochez **Me

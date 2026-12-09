@@ -337,6 +337,35 @@ def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     client.portal.call(render_all)
     assert ok(client.get(f"/api/v1/series/{s3['id']}"))["status"] == "done"
 
+    # Plusieurs langues : une vidéo et un post par extrait et par langue, reliés comme dans « Nouveau post ».
+    ok(client.patch(f"/api/v1/accounts/{accounts['x']['id']}", json={"language": "es"}))
+    langs = {**body, "count": 2, "languages": ["es", "fr", "es", "en"]}
+    assert client.post(surl, json={**langs, "languages": ["klingon"]}).status_code == 422
+    assert client.post(surl, json={**langs, "mode": "auto"}).status_code == 422        # traduire demande Claude
+    s4 = ok(client.post(surl, json=langs), 201)
+    assert s4["settings"]["languages"] == ["es", "fr"]                                 # doublon et principale retirés
+    client.portal.call(analyse)
+    s4 = ok(client.get(f"/api/v1/series/{s4['id']}"))
+    assert s4["status"] == "producing" and len(s4["items"]) == 6, s4["error"]
+    assert [(i["clip"], i["language"]) for i in s4["items"]] == [(0, "en"), (0, "es"), (0, "fr"), (1, "en"), (1, "es"), (1, "fr")]
+    posts = [ok(client.get(f"/api/v1/posts/{i['post']['id']}")) for i in s4["items"]]
+    assert len({p["group_id"] for p in posts[:3]}) == 1 and posts[0]["group_id"] != posts[3]["group_id"]
+    assert [p["language"] for p in posts[:3]] == ["en", "es", "fr"] and not posts[1]["translation_stale"]
+    assert [t["platform"] for t in posts[0]["targets"]] == ["tiktok"]                  # compte sans langue : principale
+    assert [t["platform"] for t in posts[1]["targets"]] == ["x"] and posts[1]["body"].startswith("[ES] ")
+    assert not posts[2]["targets"]                                                     # aucun compte en français
+    vids = {v["id"]: v for v in ok(client.get(f"/api/v1/projects/{pid}/videos"))}
+    ends = [vids[i["video_id"]]["scenario"]["scenes"][-1]["text"] for i in s4["items"][:3]]
+    assert ends == ["Jouer", "[ES] Jouer", "[FR] Jouer"]                               # bouton saisi : traduit
+    assert [vids[i["video_id"]]["language"] for i in s4["items"][:3]] == ["en", "es", "fr"]
+    client.portal.call(render_all)
+    s4 = ok(client.get(f"/api/v1/series/{s4['id']}"))
+    st = {(i["clip"], i["language"]): i["post"] for i in s4["items"]}
+    assert st[(0, "en")]["status"] == st[(0, "es")]["status"] == "scheduled" and st[(0, "fr")]["status"] == "draft"
+    assert st[(0, "en")]["scheduled_at"] == st[(0, "es")]["scheduled_at"] != st[(1, "en")]["scheduled_at"]
+    assert "français resté en brouillon" in s4["schedule_note"]
+    ok(client.patch(f"/api/v1/accounts/{accounts['x']['id']}", json={"language": ""}))
+
     # Supprimer la série garde ses vidéos et ses posts.
     post_id = s2["items"][0]["post"]["id"]
     ok(client.delete(f"/api/v1/series/{s2['id']}"))

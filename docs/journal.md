@@ -1,5 +1,15 @@
 # Journal
 
+## 1.28.0 — 9 décembre 2026
+
+- **Séries en plusieurs langues** : à l'étape « Découpage », **Publier aussi en** ajoute jusqu'à 4 langues (celles de
+  Projets → Langues sont cochées d'office). Claude écrit dans la langue principale puis traduit le texte affiché,
+  le bouton de fin et les posts : une vidéo et un post par extrait et par langue, reliés comme dans « Nouveau post ».
+  Les comptes réglés sur une langue reçoivent ses posts, les autres ceux de la langue principale ; les versions d'un
+  même extrait partent à la même heure.
+- Technique : réglage `languages` des séries (absent = une seule langue, comme avant) ; `items[].language` dans la
+  réponse d'une série.
+
 ## 1.27.0 — 6 décembre 2026
 
 - **Commentaires autorisés ou fermés** : case **Autoriser les commentaires** dans « Nouveau post ». Fermés, ils le
