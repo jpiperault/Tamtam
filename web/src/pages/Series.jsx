@@ -67,7 +67,7 @@ function NewSeries({ project, onCreated }) {
   const [f, setF] = useState({ media_ids: [], mode: "claude", tone: "", count: 0, min_s: 12, max_s: 25, review: false, end_screen: true, music: true, sound: true,
     cta: DEFAULT_CTA.en, language: "en", languages: (project.languages || []).filter((l) => l !== "en" && LANG_NAME[l]).slice(0, MAX_LANGS), fit: "auto", instructions: "", theme: "", format: "", logo_id: null, account_ids: [],
     tiktok: { privacy_level: "", allow_comment: true, allow_duet: false, allow_stitch: false }, youtube_privacy: "public",
-    schedule: { enabled: true, start: tomorrow(), hour: "18:00", every_days: 1, mode: project.slots?.length ? "slots" : "days" } });
+    schedule: { enabled: true, approve: true, start: tomorrow(), hour: "18:00", every_days: 1, mode: project.slots?.length ? "slots" : "days" } });
   const set = (p) => setF((x) => ({ ...x, ...p }));
   const extras = f.mode === "claude" ? f.languages.filter((l) => l !== f.language) : [];
   const longs = (lib.data || []).filter((m) => m.kind === "video" && (m.duration_s || 0) >= MIN_LONG && !m.filename?.startsWith("video-promo-"));
@@ -203,10 +203,13 @@ function NewSeries({ project, onCreated }) {
               {[1, 2, 3, 7].map((n) => <option key={n} value={n}>{n === 1 ? "jours" : n === 7 ? "semaines" : `${n} jours`}</option>)}</select></label>
             </>}
           </div>}
+          {f.schedule.enabled && <label className="check small"><input type="checkbox" id="series-approve" checked={f.schedule.approve} onChange={(e) => set({ schedule: { ...f.schedule, approve: e.target.checked } })} />
+            <span>Me laisser valider les posts avant qu'ils partent (un par un ou tous d'un coup)</span></label>}
         </>}
         <span className="small muted">{f.schedule.enabled && f.account_ids.length
           ? (f.schedule.mode === "slots" ? "Chaque post prend le prochain créneau libre du projet (Projets → Créneaux), comme une campagne. " : "")
-            + "Chaque post part tout seul à sa date, avec sa vidéo. Vous pouvez encore modifier ou supprimer chaque post avant."
+            + (f.schedule.approve ? "Quand les vidéos sont prêtes, vous relisez chaque post avec sa vidéo et vous le validez : il part alors à sa date. Rien ne part sans votre accord."
+              : "Chaque post part tout seul à sa date, avec sa vidéo. Vous pouvez encore modifier ou supprimer chaque post avant.")
           : "Chaque extrait aura son post en brouillon, avec sa vidéo : vous le relisez et le programmez."}</span>
       </div>}
       <div className="wizard-foot">
@@ -227,7 +230,7 @@ function NewSeries({ project, onCreated }) {
         <dt>Son</dt><dd>{[f.music && songs.data?.tracks?.length ? "musique" : "", f.sound ? "son des vidéos" : ""].filter(Boolean).join(" + ") || "muet"}</dd>
         <dt>Posts</dt><dd>{chosen.length ? <span className="row" style={{ gap: 3 }}>{chosen.map((a) => <Net key={a.id} platform={a.platform} size="s" />)}</span> : "brouillons sans compte"}</dd>
         <dt>Programmation</dt><dd>{f.schedule.enabled && chosen.length && f.schedule.mode === "slots" ? `sur les créneaux libres du projet, dès le ${new Date(`${f.schedule.start}T12:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`
-          : f.schedule.enabled && chosen.length ? `dès le ${new Date(`${f.schedule.start}T12:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} à ${f.schedule.hour}, ${Number(f.schedule.every_days) === 1 ? "un par jour" : Number(f.schedule.every_days) === 7 ? "un par semaine" : `tous les ${f.schedule.every_days} jours`}` : "à faire vous-même"}</dd>
+          : f.schedule.enabled && chosen.length ? `dès le ${new Date(`${f.schedule.start}T12:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} à ${f.schedule.hour}, ${Number(f.schedule.every_days) === 1 ? "un par jour" : Number(f.schedule.every_days) === 7 ? "un par semaine" : `tous les ${f.schedule.every_days} jours`}` : "à faire vous-même"}{f.schedule.enabled && chosen.length && f.schedule.approve ? ", après votre validation" : ""}</dd>
       </dl>
       {f.review && <span className="small muted">Vous validerez les extraits avant la fabrication.</span>}
     </aside>
@@ -330,15 +333,18 @@ function Detail({ id, onBack }) {
   const many = videos.length > 1;
   const length = videos.reduce((t, v) => t + v.duration, 0);
   const drafts = s.items.filter((i) => i.post?.status === "draft" && i.status === "done");
+  const approve = !!s.settings.schedule?.approve, canPlan = s.settings.account_ids.length > 0;
+  const validate = (ids) => act(() => api.post(`/series/${id}/schedule`, ids ? { post_ids: ids } : {}), ids ? "Post validé et programmé" : "Posts validés et programmés");
   const [tone, label] = STATUS[s.status] || ["neutral", s.status];
   const act = async (fn, msg) => { if (await run(fn, msg)) reload(); };
+  const waiting = (i) => i.post?.status === "draft" && i.status === "done";
   return (
     <div className="stack" style={{ gap: 14 }} id="series-detail" data-status={s.status}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <button type="button" className="btn small ghost" onClick={onBack}><Icon name="left" size={14} />Toutes les séries</button>
         <div className="row" style={{ gap: 8 }}>
           {s.status === "error" && <button type="button" className="btn small" onClick={() => act(() => api.post(`/series/${id}/retry`), "Analyse relancée")}><Icon name="refresh" size={14} />Relancer</button>}
-          {s.settings.account_ids.length > 0 && drafts.length > 0 && <button type="button" id="series-schedule-now" className="btn small primary" onClick={() => act(() => api.post(`/series/${id}/schedule`), "Programmation faite")}><Icon name="calendar" size={14} />Programmer les {drafts.length} posts</button>}
+          {canPlan && drafts.length > 0 && <button type="button" id="series-schedule-now" className="btn small primary" onClick={() => validate(null)}><Icon name={approve ? "check" : "calendar"} size={14} />{approve ? (drafts.length > 1 ? `Tout valider (${drafts.length} posts)` : "Valider le post") : `Programmer les ${drafts.length} posts`}</button>}
           {s.status !== "analysing" && <button type="button" className="btn small ghost" aria-label="Supprimer la série" onClick={() => window.confirm("Retirer cette série ? Ses vidéos et ses posts restent, modifiables un par un.") && act(() => api.del(`/series/${id}`), "Série retirée").then(onBack)}><Icon name="trash" size={14} /></button>}
         </div>
       </div>
@@ -350,6 +356,7 @@ function Detail({ id, onBack }) {
         {s.error && <div className="notice danger">{s.error}</div>}
         {s.note && <div className="notice">{s.note}</div>}
         {s.schedule_note && <div className="notice" id="series-schedule-note">{s.schedule_note}</div>}
+        {approve && canPlan && drafts.length > 0 && !active(s) && <div className="notice warn" id="series-to-approve">{drafts.length} post{drafts.length > 1 ? "s" : ""} à valider : regardez chaque vidéo et relisez son texte, puis validez-les un par un ou tous d'un coup. Un post validé part à sa date ; les autres restent en brouillon.</div>}
         {s.clips.length > 0 && s.status !== "review" && <Timelines s={s} clips={s.clips} />}
       </div>
       {s.status === "review" && <ClipsEditor s={s} onSaved={reload} />}
@@ -366,7 +373,8 @@ function Detail({ id, onBack }) {
                 <div className="stack grow" style={{ gap: 4, minWidth: 0 }}>
                   <b>{i.title || `Extrait ${i.clip + 1}`}{langs && i.language ? <span className="muted series-item-lang"> · {LANG_NAME[i.language] || i.language}</span> : ""}</b>
                   {c?.hook && (!langs || i.language === s.settings.language) && <span className="small">« {c.hook} »</span>}
-                  {i.post && <div className="post-body small">{i.post.excerpt || <span className="muted">Post sans texte</span>}</div>}
+                  {i.post && (waiting(i) ? <div className="small series-post-full">{i.post.body || <span className="muted">Post sans texte</span>}</div>
+                    : <div className="post-body small">{i.post.excerpt || <span className="muted">Post sans texte</span>}</div>)}
                 </div>
               </div>
               <div className="row" style={{ gap: 6 }}>
@@ -383,7 +391,9 @@ function Detail({ id, onBack }) {
                       <Icon name="refresh" size={14} />Refaire la vidéo avec cette musique</button>}
                   </div></details>)}
             </div>
-            <div className="row" style={{ justifyContent: "flex-end" }}>{i.post && <a className="btn small" href={`#/nouveau/${i.post.id}`}><Icon name="edit" size={14} />Le post</a>}</div>
+            <div className="stack" style={{ gap: 6, alignItems: "flex-end" }}>
+              {canPlan && waiting(i) && <button type="button" className="btn small primary series-approve-one" onClick={() => validate([i.post.id])}><Icon name="check" size={14} />Valider</button>}
+              {i.post && <a className="btn small" href={`#/nouveau/${i.post.id}`}><Icon name="edit" size={14} />{waiting(i) ? "Modifier" : "Le post"}</a>}</div>
           </div>
         );
       })}</div>}
@@ -413,11 +423,12 @@ export default function Series({ id }) {
         <div className="card flush" style={{ marginTop: 14 }}>{list.data.map((s) => {
           const [tone, label] = STATUS[s.status] || ["neutral", s.status];
           const planned = s.items.filter((i) => i.post && i.post.status !== "draft").length;
+          const toApprove = s.settings.schedule?.approve ? s.items.filter((i) => i.post?.status === "draft" && i.status === "done").length : 0;
           return (
             <a key={s.id} href={`#/series/${s.id}`} className="post-row series-row" data-series={s.id}>
               <div className="post-when">{fmtDateTime(s.created_at)}</div>
               <div className="stack" style={{ gap: 4, minWidth: 0 }}><b>{s.title}</b>
-                <span className="small muted">{s.clips.length ? `${s.clips.length} extrait(s)` : "Extraits à venir"}{s.items.length ? ` · ${s.items.filter((i) => i.status === "done").length}/${s.items.length} vidéos prêtes` : ""}{planned ? ` · ${planned} post(s) programmé(s)` : ""}</span></div>
+                <span className="small muted">{s.clips.length ? `${s.clips.length} extrait(s)` : "Extraits à venir"}{s.items.length ? ` · ${s.items.filter((i) => i.status === "done").length}/${s.items.length} vidéos prêtes` : ""}{planned ? ` · ${planned} post(s) programmé(s)` : ""}{toApprove ? ` · ${toApprove} à valider` : ""}</span></div>
               <div className="row" style={{ justifyContent: "flex-end" }}><Chip tone={tone}>{label}{active(s) && s.progress ? ` · ${s.progress} %` : ""}</Chip></div>
             </a>
           );

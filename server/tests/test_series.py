@@ -364,6 +364,27 @@ def test_series_api(client, project, accounts, videos, monkeypatch, tmp_path):
     assert st[(0, "en")]["status"] == st[(0, "es")]["status"] == "scheduled" and st[(0, "fr")]["status"] == "draft"
     assert st[(0, "en")]["scheduled_at"] == st[(0, "es")]["scheduled_at"] != st[(1, "en")]["scheduled_at"]
     assert "français resté en brouillon" in s4["schedule_note"]
+
+    # Validation avant envoi : rien ne part tout seul ; on valide un post, puis tout le reste.
+    s5 = ok(client.post(surl, json={**langs, "schedule": {**body["schedule"], "approve": True}}), 201)
+    assert s5["settings"]["schedule"]["approve"] is True
+    client.portal.call(analyse)
+    client.portal.call(render_all)
+    s5 = ok(client.get(f"/api/v1/series/{s5['id']}"))
+    assert s5["status"] == "done" and not s5["schedule_note"]
+    assert all(i["post"]["status"] == "draft" and i["post"]["body"] for i in s5["items"])
+    by = {(i["clip"], i["language"]): i["post"]["id"] for i in s5["items"]}
+    assert client.post(f"/api/v1/series/{s5['id']}/schedule", json={"post_ids": [s4["items"][0]["post"]["id"]]}).status_code == 422   # post d'une autre série
+    s5 = ok(client.post(f"/api/v1/series/{s5['id']}/schedule", json={"post_ids": [by[(1, "en")]]}))
+    st = {(i["clip"], i["language"]): i["post"] for i in s5["items"]}
+    assert st[(1, "en")]["status"] == "scheduled" and all(p["status"] == "draft" for k, p in st.items() if k != (1, "en"))
+    s5 = ok(client.post(f"/api/v1/series/{s5['id']}/schedule", json={"post_ids": [by[(1, "es")]]}))
+    st = {(i["clip"], i["language"]): i["post"] for i in s5["items"]}
+    assert st[(1, "es")]["status"] == "scheduled" and st[(1, "es")]["scheduled_at"] == st[(1, "en")]["scheduled_at"]
+    s5 = ok(client.post(f"/api/v1/series/{s5['id']}/schedule", json={}))                # tout valider
+    st = {(i["clip"], i["language"]): i["post"] for i in s5["items"]}
+    assert st[(0, "en")]["status"] == st[(0, "es")]["status"] == "scheduled" and st[(0, "fr")]["status"] == "draft"
+    assert st[(0, "en")]["scheduled_at"] == st[(0, "es")]["scheduled_at"] != st[(1, "en")]["scheduled_at"]
     ok(client.patch(f"/api/v1/accounts/{accounts['x']['id']}", json={"language": ""}))
 
     # Supprimer la série garde ses vidéos et ses posts.

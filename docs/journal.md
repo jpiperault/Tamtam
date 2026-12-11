@@ -1,5 +1,13 @@
 # Journal
 
+## 1.29.0 — 11 décembre 2026
+
+- **Valider les posts d'une série avant qu'ils partent** : nouvelle case à l'étape « Les posts », cochée d'office.
+  Quand les vidéos sont prêtes, rien n'est programmé : chaque post s'affiche avec sa vidéo et son texte entier, avec
+  **Valider** (ce post seul) et **Tout valider**. Un post non validé reste en brouillon.
+- Technique : `schedule.approve` des séries (absent = programmation automatique comme avant) ;
+  `POST /series/{id}/schedule` accepte `post_ids` ; `items[].post.body` (texte entier).
+
 ## 1.28.0 — 9 décembre 2026
 
 - **Séries en plusieurs langues** : à l'étape « Découpage », **Publier aussi en** ajoute jusqu'à 4 langues (celles de

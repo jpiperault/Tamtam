@@ -169,6 +169,7 @@ async def clean_uploads(pool, data_dir: str) -> None:
 
 class ScheduleIn(BaseModel):
     enabled: bool = False                       # programmer les posts quand toutes les vidéos sont prêtes
+    approve: bool = False                       # attendre que je valide les posts (un par un ou tous) avant
     start: date | None = None                   # premier jour (par défaut : demain)
     hour: str = Field(default="18:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     every_days: int = Field(default=1, ge=1, le=14)
@@ -258,7 +259,7 @@ async def series_out(conn, s: dict) -> dict:
                       "url": f"/m/{v['token']}{v['ext']}" if v["token"] else "", "result_id": v["result_id"],
                       "music": v["music"], "language": v["language"],
                       "post": {"id": p["id"], "status": p["status"], "scheduled_at": p["scheduled_at"],
-                               "excerpt": p["body"][:160]} if p else None})
+                               "excerpt": p["body"][:160], "body": p["body"]} if p else None})
     out = {k: s[k] for k in COLS.split(", ")}
     if out["status"] == "producing" and not any(i["status"] in ("queued", "rendering") for i in items):
         out["status"] = "done"      # vidéos supprimées pendant la fabrication : plus rien n'attend
@@ -357,6 +358,10 @@ async def get_series(series_id: int, user=Depends(current_user), conn=Depends(ge
     return await series_out(conn, await _series(conn, series_id))
 
 
+class ScheduleNowIn(BaseModel):
+    post_ids: list[int] = Field(default_factory=list, max_length=200)   # vide : tous les posts prêts
+
+
 class ClipsIn(BaseModel):
     clips: list[se.Clip] = Field(min_length=1, max_length=se.MAX_CLIPS)
 
@@ -405,12 +410,17 @@ async def produce_series(series_id: int, request: Request, user=Depends(current_
 
 
 @router.post("/series/{series_id}/schedule")
-async def schedule_now(series_id: int, request: Request, user=Depends(current_user), conn=Depends(get_conn)):
-    """Programme les posts prêts de la série, aux dates prévues (ou à partir de demain si elles sont passées)."""
+async def schedule_now(series_id: int, request: Request, body: ScheduleNowIn | None = None,
+                       user=Depends(current_user), conn=Depends(get_conn)):
+    """Valide et programme les posts prêts de la série (tous, ou ceux de post_ids), aux dates prévues."""
     s = await _series(conn, series_id, lock=True)
     if not s["settings"]["account_ids"]:
         raise HTTPException(422, "cette série n'a pas de comptes où publier : programmez les posts un par un")
-    note = await schedule(conn, s, user, request.app.state.settings.timezone)
+    only = set(body.post_ids) if body and body.post_ids else None
+    if only and len(only) != (await fetchone(conn, "SELECT count(*)::int AS n FROM posts WHERE series_id=%s AND "
+                                                   "id = ANY(%s)", (series_id, list(only))))["n"]:
+        raise HTTPException(422, "un des posts choisis n'appartient pas à cette série")
+    note = await schedule(conn, s, user, request.app.state.settings.timezone, only)
     await conn.commit()
     return {**await series_out(conn, await _series(conn, series_id)), "schedule_note": note}
 
@@ -611,16 +621,21 @@ async def _slot_times(conn, s: dict, st: dict, ready: list[dict], taken: list[di
     return slots_mod.upcoming(project["slots"], tz, busy, after, n)
 
 
-async def schedule(conn, s: dict, user: dict, tz: str) -> str:
-    """Programme les brouillons de la série qui ont leur vidéo. Renvoie ce qui n'a pas pu l'être (texte vide sinon)."""
+async def schedule(conn, s: dict, user: dict, tz: str, only: set[int] | None = None) -> str:
+    """Programme les brouillons de la série qui ont leur vidéo (seulement ceux de only s'il est donné).
+    Renvoie ce qui n'a pas pu l'être (texte vide sinon)."""
     st = s["settings"]["schedule"]
     rows = await fetchall(conn, "SELECT p.*, v.clip AS clip_n FROM posts p JOIN videos v ON v.post_id=p.id AND "
                                 "v.series_id=%s WHERE p.series_id=%s ORDER BY v.clip, v.id FOR UPDATE OF p",
                           (s["id"], s["id"]))
     ready = []
     problems = []
+    # Extrait dont une version est déjà programmée : les autres langues validées après partent à la même heure.
+    planned = {p["clip_n"]: p["scheduled_at"] for p in rows
+               if p["status"] in ("scheduled", "review") and p["scheduled_at"]
+               and p["scheduled_at"] > datetime.now(timezone.utc) + timedelta(minutes=5)}
     for p in rows:
-        if p["status"] != "draft":
+        if p["status"] != "draft" or (only is not None and p["id"] not in only):
             continue
         has_video = await fetchone(conn, "SELECT 1 FROM post_media pm JOIN media m ON m.id=pm.media_id "
                                          "WHERE pm.post_id=%s AND m.kind='video'", (p["id"],))
@@ -635,7 +650,7 @@ async def schedule(conn, s: dict, user: dict, tz: str) -> str:
             continue
         ready.append(p)
     # Les versions d'un même extrait (une par langue) partent ensemble, sur le même créneau.
-    clips_ready = list(dict.fromkeys(p["clip_n"] for p in ready))
+    clips_ready = list(dict.fromkeys(p["clip_n"] for p in ready if p["clip_n"] not in planned))
     taken = await fetchall(conn, "SELECT scheduled_at FROM posts WHERE series_id=%s AND status IN "
                                  "('scheduled','review','publishing','done') AND scheduled_at IS NOT NULL "
                                  "ORDER BY scheduled_at DESC LIMIT 1", (s["id"],))
@@ -651,7 +666,7 @@ async def schedule(conn, s: dict, user: dict, tz: str) -> str:
             last = taken[0]["scheduled_at"].astimezone(timezone.utc)
             first = max(first, (last + timedelta(days=st["every_days"])).date())
         times = se.post_times(len(clips_ready), first, st["hour"], st["every_days"], tz)
-    when_for = dict(zip(clips_ready, times))
+    when_for = {**dict(zip(clips_ready, times)), **planned}
     done = 0
     for p in ready:
         if (when := when_for.get(p["clip_n"])) is None:
@@ -687,7 +702,8 @@ async def after_render(app, series_id: int) -> None:
             await conn.commit()
             return
         await conn.execute("UPDATE video_series SET status='done', progress=100 WHERE id=%s", (series_id,))
-        if s["settings"]["schedule"]["enabled"] and s["settings"]["account_ids"]:
+        sch = s["settings"]["schedule"]
+        if sch["enabled"] and not sch.get("approve") and s["settings"]["account_ids"]:
             user = await fetchone(conn, "SELECT * FROM users WHERE id=%s", (s["created_by"],))
             if user:
                 try:

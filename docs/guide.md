@@ -493,6 +493,8 @@ côté du bouton. **Retour** ou un clic sur une étape déjà faite permet de re
    le prochain créneau libre de **Projets → Créneaux**, comme une campagne, sans heure déjà prise) ou **Tous les N
    jours** (à l'heure choisie, un tous les jours, ou tous les 2, 3 ou 7 jours). S'il n'y a plus assez de créneaux,
    les posts restants restent en brouillon et un message le dit. Pour TikTok, choisissez qui peut voir les vidéos (TikTok l'exige).
+   **Me laisser valider les posts avant qu'ils partent** (coché d'office) : rien n'est programmé tout seul, vous
+   relisez d'abord chaque post avec sa vidéo (voir plus bas).
 
 Ensuite :
 
@@ -508,6 +510,11 @@ Ensuite :
 - **Changer la musique d'une vidéo** : sous chaque vidéo prête dont le post est encore un brouillon, **Musique** permet
   de choisir un autre morceau (ou aucun), son volume et son début, puis **Refaire la vidéo**. Une fois le post
   programmé, ce n'est plus possible : remettez-le d'abord en brouillon.
+- **Valider les posts** (si vous l'avez demandé) : quand les vidéos sont prêtes, un bandeau indique combien de posts
+  attendent. Chaque post montre sa vidéo et son texte en entier. **Valider** programme ce post seul, **Tout valider**
+  programme tous ceux qui attendent. **Modifier** ouvre le post pour changer son texte avant. Un post non validé reste
+  en brouillon et ne part pas. Les posts prennent les dates prévues dans l'ordre où vous les validez ; la version
+  d'un extrait dans une autre langue part à la même heure que celle déjà validée.
 - Chaque post reste un post normal : **Le post** l'ouvre pour le modifier, le programmer autrement ou le supprimer.
   Sans programmation automatique, **Programmer les posts** le fait en un clic quand les vidéos sont prêtes.
 - Retirer une série garde ses vidéos et ses posts. Les vidéos longues restent dans la médiathèque : supprimez-les quand vous
